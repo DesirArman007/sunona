@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { randomBytes } from "crypto";
 import { supabaseAdmin } from "@/lib/supabase";
+import { createClient } from "@/lib/supabase/server";
 import { generateInterviewerReply, speakWithBulbul } from "@/lib/sarvam";
 
 async function uploadIcebreakerAudio(
@@ -39,6 +40,18 @@ async function uploadIcebreakerAudio(
 
 export async function POST(req: Request) {
     try {
+        const supabase = await createClient();
+        const {
+            data: { user },
+        } = await supabase.auth.getUser();
+
+        if (!user) {
+            return NextResponse.json(
+                { error: "Unauthorized. Please sign in with Google to create a story link." },
+                { status: 401 }
+            );
+        }
+
         const contentType = req.headers.get("content-type") || "";
         let elderName = "";
         let senderName = "";
@@ -93,6 +106,7 @@ export async function POST(req: Request) {
             .from("stories")
             .insert({
                 slug,
+                user_id: user.id,
                 elder_name: elderName,
                 sender_name: senderName || null,
                 icebreaker_audio_url: icebreakerAudioUrl,

@@ -47,7 +47,13 @@ const LANGUAGES = [
     { code: "od-IN", label: "Odia (ଓଡ଼ିଆ)" },
 ];
 
-export default function VaultStoryCard({ story }: { story: VaultStory }) {
+export default function VaultStoryCard({
+    story,
+    canDelete = true,
+}: {
+    story: VaultStory;
+    canDelete?: boolean;
+}) {
     const summary = story.summary_json;
     const [selectedLang, setSelectedLang] = useState<string>(story.language_code);
     const [displayTitle, setDisplayTitle] = useState<string>(
@@ -337,14 +343,16 @@ export default function VaultStoryCard({ story }: { story: VaultStory }) {
                     {copiedLink ? "✓ Link Copied" : "Share Memory"}
                 </button>
 
-                <button
-                    type="button"
-                    onClick={handleDelete}
-                    disabled={isDeleting}
-                    className="ml-auto min-h-11 px-2 text-sm text-umber hover:text-red-700 disabled:opacity-50"
-                >
-                    {isDeleting ? "Deleting..." : "Delete"}
-                </button>
+                {canDelete && (
+                    <button
+                        type="button"
+                        onClick={handleDelete}
+                        disabled={isDeleting}
+                        className="ml-auto min-h-11 px-2 text-sm text-umber hover:text-red-700 disabled:opacity-50"
+                    >
+                        {isDeleting ? "Deleting..." : "Delete"}
+                    </button>
+                )}
             </div>
 
             <p lang={selectedLang} className="break-words font-serif text-[18px] leading-[1.8]">

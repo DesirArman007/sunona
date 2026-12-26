@@ -3,7 +3,10 @@
 import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import type { User } from "@supabase/supabase-js";
 import { buildWhatsAppShareUrl } from "@/lib/whatsapp";
+import { createClient } from "@/lib/supabase/client";
+import AuthButton from "@/components/AuthButton";
 
 const LANGUAGES = [
   { code: "hi-IN", label: "Hindi (हिन्दी)" },
@@ -30,6 +33,10 @@ const MAX_ICEBREAKER_SECONDS = 15;
 
 export default function HomePage() {
   const router = useRouter();
+  const [user, setUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState(false);
+
   const [elderName, setElderName] = useState("");
   const [senderName, setSenderName] = useState("");
   const [promptTopic, setPromptTopic] = useState(QUICK_PROMPTS[0].topic);
@@ -48,6 +55,33 @@ export default function HomePage() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("auth_error") === "true") {
+      setAuthError(true);
+    }
+
+    const supabase = createClient();
+    let active = true;
+    supabase.auth.getUser().then(({ data }) => {
+      if (!active) return;
+      setUser(data.user ?? null);
+      setAuthLoading(false);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+      setAuthLoading(false);
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -208,9 +242,12 @@ export default function HomePage() {
 
   return (
     <main className="min-h-screen px-4 pb-16 sm:px-6">
-      <nav className="mx-auto flex max-w-3xl items-center justify-between border-b border-linen py-4">
+      <nav className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 border-b border-linen py-4">
         <Link href="/" className="font-serif text-2xl font-semibold">SunoNa</Link>
-        <Link href="/vault" className="btn btn-secondary">Family Vault →</Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <AuthButton next="/" />
+          <Link href="/vault" className="btn btn-secondary">Family Vault →</Link>
+        </div>
       </nav>
 
       <div className="mx-auto max-w-xl space-y-6 pt-10">
@@ -223,6 +260,30 @@ export default function HomePage() {
           </p>
         </header>
 
+        {authError && (
+          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-center text-sm text-red-800">
+            Google sign-in could not be completed. Please try again.
+          </p>
+        )}
+
+        {authLoading ? (
+          <div className="card space-y-4 p-8 text-center">
+            <div className="mx-auto h-6 w-48 animate-pulse rounded-full bg-linen/70" />
+            <div className="mx-auto h-11 w-44 animate-pulse rounded-full bg-linen/70" />
+          </div>
+        ) : !user ? (
+          <div className="card space-y-5 p-8 text-center sm:p-10">
+            <h2 className="font-serif text-2xl font-medium">
+              Sign in to create a story link
+            </h2>
+            <p className="leading-relaxed text-umber">
+              Sign in with Google so your family&apos;s stories stay private in your Family Vault. Your elders will never need to log in.
+            </p>
+            <div className="flex justify-center pt-1">
+              <AuthButton next="/" />
+            </div>
+          </div>
+        ) : (
         <form onSubmit={handleCreate} className="card space-y-5 p-5 sm:p-8">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
@@ -334,6 +395,7 @@ export default function HomePage() {
             {loading ? "Generating Magic Link..." : "Create Magic Link"}
           </button>
         </form>
+        )}
 
         {createdLink && (
           <section className="card space-y-4 p-5 sm:p-8">
