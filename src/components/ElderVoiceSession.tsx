@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
+import { useRouter } from "next/navigation";
 
 type Turn = {
     id?: string;
@@ -55,6 +56,9 @@ export default function ElderVoiceSession({
     const [state, setState] = useState<SessionState>("idle");
     const [error, setError] = useState<string | null>(null);
     const [elapsedSec, setElapsedSec] = useState(0);
+    const router = useRouter();
+    const [isArchiving, setIsArchiving] = useState(false);
+
 
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
     const audioChunksRef = useRef<Blob[]>([]);
@@ -231,6 +235,25 @@ export default function ElderVoiceSession({
         }
     }
 
+    async function handleSaveToVault() {
+        if (isArchiving) return;
+        setIsArchiving(true);
+        setError(null);
+
+        try {
+            const res = await fetch(`/api/stories/${story.slug}/archive`, {
+                method: "POST",
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || "Could not save story");
+            router.push("/vault");
+        } catch (err: any) {
+            setError(err.message);
+            setIsArchiving(false);
+        }
+    }
+
+
     const statusText =
         state === "recording"
             ? `${labels.listening} (${elapsedSec}s)`
@@ -322,10 +345,25 @@ export default function ElderVoiceSession({
                     {statusText}
                 </p>
 
-                {/* Subtle Progress Counter */}
-                <p className="text-sm text-stone-500">
-                    {Math.floor(turns.length / 2)} {Math.floor(turns.length / 2) === 1 ? "memory" : "memories"} captured
-                </p>
+                {/* Progress Counter & Save to Vault */}
+                <div className="flex flex-col items-center gap-3 pt-1">
+                    <p className="text-sm text-stone-500">
+                        {Math.floor(turns.length / 2)}{" "}
+                        {Math.floor(turns.length / 2) === 1 ? "memory" : "memories"} captured
+                    </p>
+
+                    {turns.length >= 2 && (
+                        <button
+                            type="button"
+                            onClick={handleSaveToVault}
+                            disabled={isArchiving || state === "recording" || state === "processing"}
+                            className="px-6 py-2.5 rounded-full bg-stone-900 hover:bg-stone-800 text-white text-sm font-semibold shadow-sm transition disabled:opacity-50"
+                        >
+                            {isArchiving ? "Saving to Family Vault..." : "Finish & Save to Family Vault →"}
+                        </button>
+                    )}
+                </div>
+
             </section>
         </main>
     );

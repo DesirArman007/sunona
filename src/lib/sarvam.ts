@@ -14,6 +14,7 @@ const LANGUAGE_NAMES: Record<string, string> = {
 };
 
 const BULBUL_SPEAKERS: Record<string, string> = {
+    "en-IN": "sanchita_en_companion",
     "hi-IN": "roopa_hi_companion",
     "bn-IN": "roopa_bn_conversational",
     "ta-IN": "meenakshi_ta_narration",
@@ -147,4 +148,105 @@ export async function speakWithBulbul(
 
     const data = await res.json();
     return data.audios?.[0] ?? "";
+}
+
+// 4. Sarvam 105B Conversations — Turn raw conversation into a structured Family Memory Card
+export async function summarizeStory({
+    elderName,
+    promptTopic,
+    languageCode,
+    turns,
+}: {
+    elderName: string;
+    promptTopic: string;
+    languageCode: string;
+    turns: { role: string; content: string }[];
+}): Promise<{ title: string; summary: string; keyMoments: string[] }> {
+    const langName = LANGUAGE_NAMES[languageCode] ?? "Hindi";
+    const transcript = turns
+        .map((t) => `${t.role === "user" ? elderName : "Interviewer"}: ${t.content}`)
+        .join("\n");
+
+    const res = await fetch("https://api.sarvam.ai/v2/chat/completions", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "api-subscription-key": SARVAM_API_KEY,
+        },
+        body: JSON.stringify({
+            model: "sarvam-105b-conversations",
+            temperature: 0.4,
+            max_tokens: 600,
+            messages: [
+                {
+                    role: "system",
+                    content: `You are a family biographer. Given an interview with ${elderName} about "${promptTopic}" in ${langName}, return ONLY valid JSON with no markdown fences:
+{
+  "title": "A warm, short title in ${langName} (max 8 words)",
+  "summary": "A heartfelt 3-4 sentence narrative retelling of ${elderName}'s story in ${langName}",
+  "keyMoments": ["Short memorable detail 1 in ${langName}", "Short memorable detail 2 in ${langName}"]
+}`,
+                },
+                { role: "user", content: transcript },
+            ],
+        }),
+    });
+
+    if (!res.ok) {
+        const err = await res.text();
+        throw new Error(`Sarvam 105B summary failed (${res.status}): ${err}`);
+    }
+
+    const data = await res.json();
+    const raw = data.choices?.[0]?.message?.content?.trim() ?? "";
+    const cleaned = raw.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
+
+    try {
+        const parsed = JSON.parse(cleaned);
+        return {
+            title: parsed.title || promptTopic,
+            summary: parsed.summary || transcript,
+            keyMoments: Array.isArray(parsed.keyMoments) ? parsed.keyMoments : [],
+        };
+    } catch {
+        return {
+            title: promptTopic,
+            summary: cleaned || transcript,
+            keyMoments: [],
+        };
+    }
+}
+
+// 5. Mayura (Sarvam Translate) — Translate story cards across Indian languages & English
+export async function translateWithMayura(
+    text: string | undefined | null,
+    sourceLanguageCode: string,
+    targetLanguageCode: string
+): Promise<string> {
+    if (!text || !text.trim() || sourceLanguageCode === targetLanguageCode) {
+        return text ?? "";
+    }
+
+    const res = await fetch("https://api.sarvam.ai/translate", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "api-subscription-key": SARVAM_API_KEY,
+        },
+        body: JSON.stringify({
+            input: text.slice(0, 1000),
+            source_language_code: sourceLanguageCode,
+            target_language_code: targetLanguageCode,
+            model: "mayura:v1",
+            mode: "modern-colloquial",
+        }),
+    });
+
+    if (!res.ok) {
+        const err = await res.text();
+        throw new Error(`Mayura translate failed (${res.status}): ${err}`);
+    }
+
+    const data = await res.json();
+    return data.translated_text ?? text;
 }
