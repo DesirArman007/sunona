@@ -19,35 +19,20 @@ export default async function FamilyVaultPage() {
     );
 
     return (
-        <main className="min-h-screen bg-amber-50/70 text-stone-900 px-5 py-10">
-            <div className="max-w-3xl mx-auto space-y-8">
-                <header className="flex flex-wrap items-center justify-between gap-4">
-                    <div>
-                        <Link
-                            href="/"
-                            className="inline-flex items-center gap-1 text-sm font-semibold text-amber-800 hover:text-amber-950 mb-1"
-                        >
-                            ← Back to Home
-                        </Link>
-                        <h1 className="text-3xl sm:text-4xl font-bold text-stone-900">
-                            Family Memory Vault
-                        </h1>
+        <main className="min-h-screen px-4 py-8 sm:px-6 sm:py-12">
+            <div className="mx-auto max-w-2xl space-y-10">
+                <header className="space-y-4 border-b border-linen pb-6">
+                    <Link href="/" className="text-sm font-semibold text-umber hover:text-ink">← Back to Home</Link>
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                        <h1 className="font-serif text-4xl font-medium">Family Memory Vault</h1>
+                        <Link href="/" className="btn btn-primary">+ Generate Magic Link</Link>
                     </div>
-
-                    <Link
-                        href="/"
-                        className="px-5 py-2.5 rounded-full bg-amber-600 hover:bg-amber-700 text-white font-semibold text-sm shadow-sm transition"
-                    >
-                        + Generate Magic Link
-                    </Link>
                 </header>
 
                 {pendingStories.length > 0 && (
-                    <section className="space-y-3">
-                        <h2 className="text-xs font-bold uppercase tracking-widest text-stone-500">
-                            In-Progress Magic Links ({pendingStories.length})
-                        </h2>
-                        <div className="space-y-2.5">
+                    <section className="space-y-2">
+                        <h2 className="text-sm font-semibold text-umber">Waiting for a story ({pendingStories.length})</h2>
+                        <div className="divide-y divide-linen border-y border-linen">
                             {pendingStories.map((story) => (
                                 <PendingStoryRow key={story.id} story={story} />
                             ))}
@@ -55,27 +40,17 @@ export default async function FamilyVaultPage() {
                     </section>
                 )}
 
-                <section className="space-y-4">
+                <section className="space-y-6">
                     {pendingStories.length > 0 && (
-                        <h2 className="text-xs font-bold uppercase tracking-widest text-stone-500">
-                            Archived Memories ({completedStories.length})
-                        </h2>
+                        <h2 className="text-sm font-semibold text-umber">Archived memories ({completedStories.length})</h2>
                     )}
-
                     {completedStories.length === 0 ? (
-                        <div className="bg-white rounded-3xl border border-amber-200 p-10 text-center space-y-4">
-                            <p className="text-lg font-medium text-stone-700">
-                                No completed stories saved to the vault yet.
-                            </p>
-                            <Link
-                                href="/"
-                                className="inline-block px-6 py-3 rounded-full bg-amber-600 hover:bg-amber-700 text-white font-semibold transition"
-                            >
-                                Start Your First Interview →
-                            </Link>
+                        <div className="card space-y-4 p-10 text-center">
+                            <p className="font-serif text-xl">No memories saved yet.</p>
+                            <Link href="/" className="btn btn-primary">Start Your First Interview →</Link>
                         </div>
                     ) : (
-                        <div className="space-y-6">
+                        <div className="space-y-8">
                             {completedStories.map((story) => (
                                 <VaultStoryCard key={story.id} story={story} />
                             ))}

@@ -1,26 +1,46 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-parchment: #faf6f0;
+  --color-ivory: #fffdf9;
+  --color-linen: #e8dfd3;
+  --color-ink: #1f1a17;
+  --color-umber: #6b5e54;
+  --color-terracotta: #c85a17;
+  --color-terracotta-dark: #a84810;
+  --color-emerald-deep: #15803d;
+  --font-sans: var(--font-jakarta), "Noto Sans Devanagari", "Nirmala UI", system-ui, sans-serif;
+  --font-serif: var(--font-newsreader), "Noto Serif Devanagari", "Nirmala UI", Georgia, serif;
+  --shadow-album: 0 1px 2px rgb(74 52 34 / 0.06), 0 10px 28px -12px rgb(74 52 34 / 0.18);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
+:root { color-scheme: light; }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-parchment);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  text-rendering: optimizeLegibility;
+}
+
+:focus-visible { outline: 2px solid var(--color-terracotta); outline-offset: 3px; }
+
+@layer components {
+  .card { @apply rounded-2xl border border-linen bg-ivory shadow-album; }
+  .field { @apply w-full min-w-0 rounded-lg border border-linen bg-ivory px-4 py-3 text-base text-ink; }
+  .btn { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 py-2 text-sm font-semibold transition-colors disabled:opacity-50; }
+  .btn-primary { @apply bg-terracotta text-white hover:bg-terracotta-dark; }
+  .btn-secondary { @apply border border-linen bg-ivory text-ink hover:bg-parchment; }
+}
+
+.breathe { animation: breathe 3s ease-in-out infinite; }
+@keyframes breathe { 50% { transform: scale(1.05); } }
+.ring-pulse { animation: ring-pulse 1.8s ease-out infinite; }
+@keyframes ring-pulse {
+  from { box-shadow: 0 0 0 0 rgb(200 90 23 / 0.45); }
+  to { box-shadow: 0 0 0 20px rgb(200 90 23 / 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .breathe, .ring-pulse { animation: none; }
+  .ring-pulse { box-shadow: 0 0 0 8px rgb(200 90 23 / 0.3); }
 }

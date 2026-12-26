@@ -193,62 +193,62 @@ export default function VaultStoryCard({ story }: { story: VaultStory }) {
     });
 
     return (
-        <article className="bg-white rounded-3xl shadow-sm border border-amber-200/80 p-6 sm:p-8 space-y-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                    <p className="text-xs font-bold uppercase tracking-widest text-amber-700">
-                        {story.elder_name} · {formattedDate}
-                    </p>
-                    <h2 className="text-xl sm:text-2xl font-bold text-stone-900 mt-1">
-                        {isTranslating ? "Translating..." : displayTitle}
-                    </h2>
-                </div>
+        <article className="card space-y-5 p-5 sm:p-10">
+            <header className="space-y-2">
+                <p className="text-xs font-semibold uppercase text-umber">
+                    {story.elder_name} · {formattedDate}
+                </p>
+                <h2 className="break-words font-serif text-3xl font-medium leading-snug">
+                    {isTranslating ? "Translating..." : displayTitle}
+                </h2>
+            </header>
 
-                <div className="flex items-center gap-2">
-                    <select
-                        value={selectedLang}
-                        onChange={(e) => handleLanguageChange(e.target.value)}
-                        disabled={isTranslating}
-                        aria-label="Translate story language"
-                        className="text-sm font-medium bg-amber-50 border border-amber-300 rounded-full px-3 py-1.5 text-stone-800 focus:outline-none focus:ring-2 focus:ring-amber-500"
-                    >
-                        {LANGUAGES.map((lang) => (
-                            <option key={lang.code} value={lang.code}>
-                                {lang.label}
-                                {lang.code === story.language_code ? " (Original)" : ""}
-                            </option>
-                        ))}
-                    </select>
-
-                    <button
-                        type="button"
-                        onClick={handleListen}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition"
-                    >
-                        <span>{isSpeaking ? "⏹ Stop" : "🔊 Listen"}</span>
-                    </button>
-                </div>
+            <div className="flex flex-wrap items-center gap-2 border-y border-linen py-3">
+                <select
+                    value={selectedLang}
+                    onChange={(e) => handleLanguageChange(e.target.value)}
+                    disabled={isTranslating}
+                    aria-label="Translate story language"
+                    className="min-h-11 max-w-full rounded-full border border-linen bg-ivory px-3 text-sm font-medium"
+                >
+                    {LANGUAGES.map((lang) => (
+                        <option key={lang.code} value={lang.code}>
+                            {lang.label}
+                            {lang.code === story.language_code ? " (Original)" : ""}
+                        </option>
+                    ))}
+                </select>
+                <button
+                    type="button"
+                    onClick={handleListen}
+                    className={`btn min-w-28 ${isSpeaking ? "bg-ink text-white" : "btn-primary"}`}
+                >
+                    {isSpeaking ? "⏹ Stop" : "🔊 Listen"}
+                </button>
+                <button
+                    type="button"
+                    onClick={handleDelete}
+                    disabled={isDeleting}
+                    className="ml-auto min-h-11 px-2 text-sm text-umber hover:text-red-700 disabled:opacity-50"
+                >
+                    {isDeleting ? "Deleting..." : "Delete"}
+                </button>
             </div>
 
-            <p className="text-base sm:text-lg leading-relaxed text-stone-700">
+            <p lang={selectedLang} className="break-words font-serif text-[18px] leading-[1.8]">
                 {isTranslating ? "Translating memory with Mayura..." : displaySummary}
             </p>
 
             {summary?.keyMoments && summary.keyMoments.length > 0 && (
-                <div className="pt-2 border-t border-amber-100">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-stone-400 mb-2">
-                        Key Moments
-                    </p>
-                    <div className="flex flex-wrap gap-2">
+                <div className="space-y-2">
+                    <h3 className="text-sm font-semibold text-umber">Key Moments</h3>
+                    <ul className="flex flex-wrap gap-2">
                         {summary.keyMoments.map((moment, idx) => (
-                            <span
-                                key={idx}
-                                className="text-sm bg-amber-50 text-amber-900 border border-amber-200/80 rounded-full px-3.5 py-1"
-                            >
-                                ✨ {moment}
-                            </span>
+                            <li key={idx} className="rounded-2xl border border-linen bg-parchment px-3 py-1.5 text-sm">
+                                {moment}
+                            </li>
                         ))}
-                    </div>
+                    </ul>
                 </div>
             )}
         </article>

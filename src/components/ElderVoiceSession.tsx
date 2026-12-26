@@ -264,107 +264,79 @@ export default function ElderVoiceSession({
                     : labels.tapToSpeak;
 
     return (
-        <main className="min-h-screen bg-amber-50/70 text-stone-900 flex flex-col items-center justify-between px-5 py-8">
-            {/* Warm Header */}
-            <header className="w-full max-w-lg text-center space-y-1">
-                <p className="text-sm font-semibold uppercase tracking-widest text-amber-800">
-                    For {story.elder_name}
-                </p>
-                <h1 className="text-2xl sm:text-3xl font-bold text-stone-900 leading-snug">
-                    {story.prompt_topic}
-                </h1>
+        <main className="mx-auto flex h-dvh max-w-lg flex-col gap-3 overflow-y-auto px-4 py-3">
+            <header className="text-center">
+                <p className="text-xs font-semibold uppercase text-umber">For {story.elder_name}</p>
+                <h1 className="line-clamp-2 font-serif text-lg font-medium leading-snug">{story.prompt_topic}</h1>
             </header>
 
-            {/* Current Prompt Card */}
-            <section className="w-full max-w-lg my-6 bg-white rounded-3xl shadow-md border border-amber-200/80 p-6 sm:p-8 text-center space-y-5">
-                <p className="text-xl sm:text-2xl leading-relaxed font-medium text-stone-800">
-                    {latestAssistantTurn?.content ?? "Tap the microphone below to begin your story."}
-                </p>
-
+            <section className="card flex min-h-36 flex-1 flex-col items-center gap-3 p-4 text-center">
+                <div tabIndex={0} className="flex min-h-0 w-full flex-1 overflow-y-auto">
+                    <p
+                        lang={latestAssistantTurn ? story.language_code : "en"}
+                        className="m-auto font-serif text-[22px] leading-[1.65] sm:text-[26px]"
+                    >
+                        {latestAssistantTurn?.content ?? "Tap the microphone below to begin your story."}
+                    </p>
+                </div>
                 <button
                     type="button"
                     onClick={handleReplayLatest}
                     disabled={state === "recording" || state === "processing"}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-amber-100 hover:bg-amber-200 active:scale-95 text-amber-950 font-semibold text-base transition disabled:opacity-40"
+                    className="btn btn-secondary shrink-0 text-base"
                 >
                     <span aria-hidden="true">🔊</span>
-                    <span>{labels.replay}</span>
+                    {labels.replay}
                 </button>
             </section>
 
-            {/* Giant Accessible Microphone Button */}
-            <section className="w-full max-w-lg flex flex-col items-center space-y-5 pb-4">
-                {error && (
-                    <p
-                        role="alert"
-                        className="text-center text-red-700 bg-red-50 border border-red-200 rounded-2xl px-4 py-3 text-base font-medium w-full"
-                    >
-                        {error}
-                    </p>
-                )}
-
-                <div className="relative flex items-center justify-center">
-                    {state === "recording" && (
-                        <span className="absolute w-44 h-44 rounded-full bg-red-400/30 animate-ping" />
-                    )}
-                    {state === "speaking" && (
-                        <span className="absolute w-44 h-44 rounded-full bg-amber-400/30 animate-pulse" />
-                    )}
-
-                    <button
-                        type="button"
-                        onClick={handleMicClick}
-                        disabled={state === "processing"}
-                        aria-label={statusText}
-                        className={`relative z-10 w-36 h-36 sm:w-40 sm:h-40 rounded-full flex items-center justify-center shadow-xl transition-transform active:scale-95 focus:outline-none focus:ring-4 focus:ring-amber-400 ${state === "recording"
-                            ? "bg-red-600 hover:bg-red-700 text-white"
-                            : state === "processing"
-                                ? "bg-stone-400 text-white cursor-wait"
-                                : "bg-amber-600 hover:bg-amber-700 text-white"
-                            }`}
-                    >
-                        {state === "recording" ? (
-                            <span className="w-12 h-12 rounded-lg bg-white" />
-                        ) : state === "processing" ? (
-                            <span className="w-12 h-12 rounded-full border-4 border-white border-t-transparent animate-spin" />
-                        ) : (
-                            <svg
-                                xmlns="http://www.w3.org/2000/svg"
-                                viewBox="0 0 24 24"
-                                fill="currentColor"
-                                className="w-16 h-16"
-                                aria-hidden="true"
-                            >
-                                <path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3Zm5-3a1 1 0 1 0-2 0 3 3 0 0 1-6 0 1 1 0 1 0-2 0 5 5 0 0 0 4 4.9V19H9a1 1 0 1 0 0 2h6a1 1 0 1 0 0-2h-2v-3.1A5 5 0 0 0 17 11Z" />
-                            </svg>
-                        )}
-                    </button>
-                </div>
-
-                <p className="text-lg sm:text-xl font-semibold text-stone-800 text-center min-h-[2rem]">
-                    {statusText}
+            {error && (
+                <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-center text-sm text-red-800">
+                    {error}
                 </p>
+            )}
 
-                {/* Progress Counter & Save to Vault */}
-                <div className="flex flex-col items-center gap-3 pt-1">
-                    <p className="text-sm text-stone-500">
-                        {Math.floor(turns.length / 2)}{" "}
-                        {Math.floor(turns.length / 2) === 1 ? "memory" : "memories"} captured
-                    </p>
-
-                    {turns.length >= 2 && (
-                        <button
-                            type="button"
-                            onClick={handleSaveToVault}
-                            disabled={isArchiving || state === "recording" || state === "processing"}
-                            className="px-6 py-2.5 rounded-full bg-stone-900 hover:bg-stone-800 text-white text-sm font-semibold shadow-sm transition disabled:opacity-50"
-                        >
-                            {isArchiving ? "Saving to Family Vault..." : "Finish & Save to Family Vault →"}
-                        </button>
+            <section className="flex shrink-0 flex-col items-center gap-3 pt-2">
+                <button
+                    type="button"
+                    onClick={handleMicClick}
+                    disabled={state === "processing"}
+                    aria-label={statusText}
+                    className={`flex h-28 w-28 items-center justify-center rounded-full border-4 border-ivory text-white shadow-album active:scale-95 ${
+                        state === "recording"
+                            ? "ring-pulse bg-terracotta-dark"
+                            : state === "processing"
+                                ? "breathe cursor-wait bg-umber"
+                                : state === "speaking"
+                                    ? "breathe bg-umber"
+                                    : "bg-terracotta hover:bg-terracotta-dark"
+                    }`}
+                >
+                    {state === "recording" ? (
+                        <span className="h-9 w-9 rounded-md bg-white" />
+                    ) : (
+                        <svg viewBox="0 0 24 24" fill="currentColor" className="h-12 w-12" aria-hidden="true">
+                            <path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3Zm5-3a1 1 0 1 0-2 0 3 3 0 0 1-6 0 1 1 0 1 0-2 0 5 5 0 0 0 4 4.9V19H9a1 1 0 1 0 0 2h6a1 1 0 1 0 0-2h-2v-3.1A5 5 0 0 0 17 11Z" />
+                        </svg>
                     )}
-                </div>
-
+                </button>
+                <p aria-live="polite" className="text-center text-base font-semibold">{statusText}</p>
+                <p className="text-sm text-umber">
+                    {Math.floor(turns.length / 2)}{" "}
+                    {Math.floor(turns.length / 2) === 1 ? "memory" : "memories"} captured
+                </p>
             </section>
+
+            {turns.length >= 2 && (
+                <button
+                    type="button"
+                    onClick={handleSaveToVault}
+                    disabled={isArchiving || state === "recording" || state === "processing"}
+                    className="btn min-h-12 w-full shrink-0 bg-ink text-white"
+                >
+                    {isArchiving ? "Saving to Family Vault..." : "Finish & Save to Family Vault →"}
+                </button>
+            )}
         </main>
     );
 }

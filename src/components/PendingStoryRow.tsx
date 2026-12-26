@@ -41,38 +41,19 @@ export default function PendingStoryRow({ story }: { story: PendingStory }) {
     }
 
     return (
-        <div className="bg-white rounded-2xl border border-amber-200/80 px-5 py-4 flex flex-wrap items-center justify-between gap-4">
-            <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-amber-700">
-                    {story.elder_name} · Waiting for story
-                </p>
-                <p className="text-base font-semibold text-stone-900">
-                    {story.prompt_topic}
-                </p>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3">
+            <div className="min-w-0">
+                <p className="text-xs text-umber">{story.elder_name} · Waiting for story</p>
+                <p className="break-words font-serif text-base">{story.prompt_topic}</p>
             </div>
-
-            <div className="flex items-center gap-2">
-                <button
-                    type="button"
-                    onClick={handleCopy}
-                    className="px-3.5 py-1.5 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-semibold transition"
-                >
+            <div className="flex items-center gap-1 text-sm font-semibold text-umber">
+                <button type="button" onClick={handleCopy} className="min-h-11 px-2 hover:text-ink">
                     {copied ? "Copied!" : "Copy Link"}
                 </button>
-
-                <Link
-                    href={`/s/${story.slug}`}
-                    className="px-3.5 py-1.5 rounded-full bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold transition"
-                >
-                    Open →
+                <Link href={`/s/${story.slug}`} className="inline-flex min-h-11 items-center px-2 hover:text-ink">
+                    Open
                 </Link>
-
-                <button
-                    type="button"
-                    onClick={handleDelete}
-                    disabled={isDeleting}
-                    className="px-3 py-1.5 rounded-full text-xs font-semibold text-red-700 hover:bg-red-50 transition disabled:opacity-50"
-                >
+                <button type="button" onClick={handleDelete} disabled={isDeleting} className="min-h-11 px-2 hover:text-red-700 disabled:opacity-50">
                     {isDeleting ? "..." : "Delete"}
                 </button>
             </div>
