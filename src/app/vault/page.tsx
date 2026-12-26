@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { supabaseAdmin } from "@/lib/supabase";
 import VaultStoryCard from "@/components/VaultStoryCard";
+import PendingStoryRow from "@/components/PendingStoryRow";
 
 export const dynamic = "force-dynamic";
 
@@ -8,8 +9,14 @@ export default async function FamilyVaultPage() {
     const { data: stories } = await supabaseAdmin
         .from("stories")
         .select("*")
-        .eq("status", "completed")
         .order("created_at", { ascending: false });
+
+    const completedStories = (stories ?? []).filter(
+        (s) => s.status === "completed"
+    );
+    const pendingStories = (stories ?? []).filter(
+        (s) => s.status !== "completed"
+    );
 
     return (
         <main className="min-h-screen bg-amber-50/70 text-stone-900 px-5 py-10">
@@ -35,26 +42,46 @@ export default async function FamilyVaultPage() {
                     </Link>
                 </header>
 
-
-                {!stories || stories.length === 0 ? (
-                    <div className="bg-white rounded-3xl border border-amber-200 p-10 text-center space-y-4">
-                        <p className="text-lg font-medium text-stone-700">
-                            No stories saved to the vault yet.
-                        </p>
-                        <Link
-                            href="/"
-                            className="inline-block px-6 py-3 rounded-full bg-amber-600 hover:bg-amber-700 text-white font-semibold transition"
-                        >
-                            Start Your First Interview →
-                        </Link>
-                    </div>
-                ) : (
-                    <div className="space-y-6">
-                        {stories.map((story) => (
-                            <VaultStoryCard key={story.id} story={story} />
-                        ))}
-                    </div>
+                {pendingStories.length > 0 && (
+                    <section className="space-y-3">
+                        <h2 className="text-xs font-bold uppercase tracking-widest text-stone-500">
+                            In-Progress Magic Links ({pendingStories.length})
+                        </h2>
+                        <div className="space-y-2.5">
+                            {pendingStories.map((story) => (
+                                <PendingStoryRow key={story.id} story={story} />
+                            ))}
+                        </div>
+                    </section>
                 )}
+
+                <section className="space-y-4">
+                    {pendingStories.length > 0 && (
+                        <h2 className="text-xs font-bold uppercase tracking-widest text-stone-500">
+                            Archived Memories ({completedStories.length})
+                        </h2>
+                    )}
+
+                    {completedStories.length === 0 ? (
+                        <div className="bg-white rounded-3xl border border-amber-200 p-10 text-center space-y-4">
+                            <p className="text-lg font-medium text-stone-700">
+                                No completed stories saved to the vault yet.
+                            </p>
+                            <Link
+                                href="/"
+                                className="inline-block px-6 py-3 rounded-full bg-amber-600 hover:bg-amber-700 text-white font-semibold transition"
+                            >
+                                Start Your First Interview →
+                            </Link>
+                        </div>
+                    ) : (
+                        <div className="space-y-6">
+                            {completedStories.map((story) => (
+                                <VaultStoryCard key={story.id} story={story} />
+                            ))}
+                        </div>
+                    )}
+                </section>
             </div>
         </main>
     );

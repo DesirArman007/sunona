@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef } from "react";
-
+import { useRouter } from "next/navigation";
 type SummaryJson = {
     title: string;
     summary: string;
@@ -33,6 +33,8 @@ const LANGUAGES = [
     { code: "pa-IN", label: "Punjabi (ਪੰਜਾਬੀ)" },
     { code: "od-IN", label: "Odia (ଓଡ଼ିଆ)" },
 ];
+
+
 
 export default function VaultStoryCard({ story }: { story: VaultStory }) {
     const summary = story.summary_json;
@@ -68,6 +70,23 @@ export default function VaultStoryCard({ story }: { story: VaultStory }) {
                 : []),
         ])
     );
+
+    const router = useRouter();
+    const [isDeleting, setIsDeleting] = useState(false);
+
+    async function handleDelete() {
+        if (!confirm(`Delete this memory from ${story.elder_name}?`)) return;
+        setIsDeleting(true);
+        try {
+            const res = await fetch(`/api/stories/${story.slug}`, {
+                method: "DELETE",
+            });
+            if (res.ok) router.refresh();
+        } finally {
+            setIsDeleting(false);
+        }
+    }
+
 
     const audioRef = useRef<HTMLAudioElement | null>(null);
 
