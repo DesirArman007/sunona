@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { buildFollowUpWhatsAppUrl } from "@/lib/whatsapp";
+import { downloadMemoryPostcard } from "@/lib/generatePostcard";
 
 type SummaryJson = {
     title: string;
@@ -70,6 +71,7 @@ export default function VaultStoryCard({
     const [originalClipIndex, setOriginalClipIndex] = useState(0);
     const [showTranscript, setShowTranscript] = useState(false);
     const [copiedLink, setCopiedLink] = useState(false);
+    const [isGeneratingPostcard, setIsGeneratingPostcard] = useState(false);
     const [origin, setOrigin] = useState("");
 
     useEffect(() => {
@@ -184,6 +186,26 @@ export default function VaultStoryCard({
         await navigator.clipboard.writeText(shareUrl);
         setCopiedLink(true);
         setTimeout(() => setCopiedLink(false), 2000);
+    }
+
+    async function handleDownloadPostcard() {
+        if (isGeneratingPostcard) return;
+        setIsGeneratingPostcard(true);
+        try {
+            const url = `${window.location.origin}/vault/${story.slug}`;
+            await downloadMemoryPostcard({
+                slug: story.slug,
+                elderName: story.elder_name,
+                title: displayTitle || story.prompt_topic,
+                summary: displaySummary || summary?.summary || "",
+                createdAt: story.created_at,
+                shareUrl: url,
+            });
+        } catch (err) {
+            console.error("Postcard generation failed:", err);
+        } finally {
+            setIsGeneratingPostcard(false);
+        }
     }
 
     async function handleDelete() {
@@ -395,14 +417,26 @@ export default function VaultStoryCard({
                     </button>
                 )}
 
-                <a
-                    href={followUpUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-full bg-emerald-700 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-800"
-                >
-                    Call / Follow up with {story.elder_name} →
-                </a>
+                <div className="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={handleDownloadPostcard}
+                        disabled={isGeneratingPostcard}
+                        aria-busy={isGeneratingPostcard}
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-linen bg-ivory px-4 py-2 text-xs font-semibold text-ink shadow-sm transition hover:border-terracotta hover:bg-parchment disabled:cursor-wait disabled:opacity-70"
+                    >
+                        Download Postcard
+                    </button>
+
+                    <a
+                        href={followUpUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-full bg-emerald-700 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-800"
+                    >
+                        Call / Follow up with {story.elder_name} →
+                    </a>
+                </div>
             </div>
 
             {showTranscript && sortedTurns.length > 0 && (
