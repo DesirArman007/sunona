@@ -1,8 +1,30 @@
 const SARVAM_API_KEY = process.env.SARVAM_API_KEY!;
 
-if (!SARVAM_API_KEY) {
-    throw new Error("Missing SARVAM_API_KEY environment variable");
-}
+const LANGUAGE_NAMES: Record<string, string> = {
+    "hi-IN": "Hindi",
+    "bn-IN": "Bengali",
+    "ta-IN": "Tamil",
+    "te-IN": "Telugu",
+    "mr-IN": "Marathi",
+    "gu-IN": "Gujarati",
+    "kn-IN": "Kannada",
+    "ml-IN": "Malayalam",
+    "pa-IN": "Punjabi",
+    "od-IN": "Odia",
+};
+
+const BULBUL_SPEAKERS: Record<string, string> = {
+    "hi-IN": "roopa_hi_companion",
+    "bn-IN": "roopa_bn_conversational",
+    "ta-IN": "meenakshi_ta_narration",
+    "te-IN": "sravani_te_companion",
+    "mr-IN": "ishita_mr_conversational",
+    "gu-IN": "pooja_gu_conversational",
+    "kn-IN": "chaitra_kn_conversation",
+    "ml-IN": "anagha_ml_companion",
+    "pa-IN": "anand_pa_conversation",
+    "od-IN": "rashmita_or_companion",
+};
 
 // 1. Saaras v4 — Speech to Text
 export async function transcribeWithSaaras(
@@ -10,9 +32,11 @@ export async function transcribeWithSaaras(
     languageCode: string
 ): Promise<string> {
     const cleanMimeType = (audioFile.type || "audio/webm").split(";")[0];
-    const cleanFile = new File([await audioFile.arrayBuffer()], audioFile.name || "recording.webm", {
-        type: cleanMimeType,
-    });
+    const cleanFile = new File(
+        [await audioFile.arrayBuffer()],
+        audioFile.name || "recording.webm",
+        { type: cleanMimeType }
+    );
 
     const formData = new FormData();
     formData.append("file", cleanFile);
@@ -37,33 +61,48 @@ export async function transcribeWithSaaras(
     return data.transcript ?? "";
 }
 
-
-// 2. Sarvam 105B Conversations — Warm Voice Interviewer
-export async function generateInterviewerReply(params: {
+// 2. Sarvam 105B Conversations — Warm Interviewer with Session Caching
+export async function generateInterviewerReply({
+    elderName,
+    promptTopic,
+    languageCode,
+    history,
+    sessionId,
+}: {
     elderName: string;
     promptTopic: string;
     languageCode: string;
     history: { role: "user" | "assistant"; content: string }[];
+    sessionId?: string;
 }): Promise<string> {
-    const systemPrompt = `You are KathaVault, a warm, respectful, and curious family story interviewer speaking with ${params.elderName}.
-The family wants to hear their story about: "${params.promptTopic}".
-Rules:
-- Respond ONLY in the language matching code "${params.languageCode}" (natural spoken style, never stiff or robotic).
-- Keep every response short (2 to 3 sentences max) so it sounds natural when spoken aloud.
-- Acknowledge one specific detail they just shared, then ask ONE gentle follow-up question to draw out a vivid memory.
-- Do not use markdown, bullet points, or emojis.`;
+    const langName = LANGUAGE_NAMES[languageCode] ?? "Hindi";
+
+    const systemPrompt = `You are SunoNa, a warm, respectful Indian family biographer interviewing ${elderName} about: "${promptTopic}".
+Speak ONLY in natural, conversational ${langName} using its native script.
+Keep your reply to 2 short, warm sentences: briefly acknowledge a specific detail they shared, then ask one gentle follow-up question. Never use bullet points, markdown, or emojis.`;
+
+    const messages = [
+        { role: "system" as const, content: systemPrompt },
+        ...history,
+    ];
+
+    const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        "api-subscription-key": SARVAM_API_KEY,
+    };
+
+    if (sessionId) {
+        headers["x-session-affinity"] = sessionId;
+    }
 
     const res = await fetch("https://api.sarvam.ai/v2/chat/completions", {
         method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "api-subscription-key": SARVAM_API_KEY,
-        },
+        headers,
         body: JSON.stringify({
             model: "sarvam-105b-conversations",
+            messages,
             temperature: 0.6,
-            max_tokens: 200,
-            messages: [{ role: "system", content: systemPrompt }, ...params.history],
+            max_tokens: 150,
         }),
     });
 
@@ -75,20 +114,6 @@ Rules:
     const data = await res.json();
     return data.choices?.[0]?.message?.content?.trim() ?? "";
 }
-
-// 3. Bulbul v4 Flash — Natural Indian Text-to-Speech (returns base64 WAV)
-const BULBUL_SPEAKERS: Record<string, string> = {
-    "hi-IN": "roopa_hi_companion",
-    "bn-IN": "roopa_bn_conversational",
-    "ta-IN": "meenakshi_ta_narration",
-    "te-IN": "sravani_te_companion",
-    "mr-IN": "ishita_mr_conversational",
-    "gu-IN": "pooja_gu_conversational",
-    "kn-IN": "chaitra_kn_conversation",
-    "ml-IN": "anagha_ml_companion",
-    "pa-IN": "anand_pa_conversation",
-    "od-IN": "rashmita_or_companion",
-};
 
 // 3. Bulbul v4 Flash — Natural Indian Text-to-Speech (returns base64 WAV)
 export async function speakWithBulbul(
@@ -123,4 +148,3 @@ export async function speakWithBulbul(
     const data = await res.json();
     return data.audios?.[0] ?? "";
 }
-

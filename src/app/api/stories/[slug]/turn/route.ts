@@ -59,32 +59,37 @@ export async function POST(
             promptTopic: story.prompt_topic,
             languageCode: story.language_code,
             history,
+            sessionId: story.id,
         });
 
-        // 4. Synthesize AI interviewer's voice with Bulbul
-        const audioBase64 = await speakWithBulbul(assistantReply, story.language_code);
-
-        // 5. Persist both turns in Supabase
+        // 4. Run Bulbul TTS and Supabase turn insert in parallel to cut latency
         const nextIndex = turns.length;
-        await supabaseAdmin.from("story_turns").insert([
-            {
-                story_id: story.id,
-                role: "user",
-                content: userTranscript,
-                turn_index: nextIndex,
-            },
-            {
-                story_id: story.id,
-                role: "assistant",
-                content: assistantReply,
-                turn_index: nextIndex + 1,
-            },
+        const [audioBase64, dbResult] = await Promise.all([
+            speakWithBulbul(assistantReply, story.language_code),
+            supabaseAdmin.from("story_turns").insert([
+                {
+                    story_id: story.id,
+                    role: "user",
+                    content: userTranscript,
+                    turn_index: nextIndex,
+                },
+                {
+                    story_id: story.id,
+                    role: "assistant",
+                    content: assistantReply,
+                    turn_index: nextIndex + 1,
+                },
+            ]),
         ]);
+
+        if (dbResult.error) {
+            console.error("Failed to save turns:", dbResult.error);
+        }
 
         return NextResponse.json({
             userTranscript,
             assistantReply,
-            audioBase64, // Play directly via: new Audio(`data:audio/wav;base64,${audioBase64}`).play()
+            audioBase64,
         });
     } catch (err: any) {
         console.error("POST /api/stories/[slug]/turn error:", err);

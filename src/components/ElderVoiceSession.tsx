@@ -59,6 +59,10 @@ export default function ElderVoiceSession({
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
     const audioChunksRef = useRef<Blob[]>([]);
     const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
+    const audioCacheRef = useRef(new Map<string, string>());
+
+
+
     const timerRef = useRef<NodeJS.Timeout | null>(null);
 
     const labels = UI_LABELS[story.language_code] ?? DEFAULT_LABELS;
@@ -93,6 +97,13 @@ export default function ElderVoiceSession({
     async function handleReplayLatest() {
         if (!latestAssistantTurn || state === "recording" || state === "processing") return;
         setError(null);
+
+        const cachedAudio = audioCacheRef.current.get(latestAssistantTurn.content);
+        if (cachedAudio) {
+            playBase64Wav(cachedAudio);
+            return;
+        }
+
         setState("processing");
 
         try {
@@ -106,7 +117,13 @@ export default function ElderVoiceSession({
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || "Failed to generate audio");
-            playBase64Wav(data.audioBase64);
+
+            if (data.audioBase64) {
+                audioCacheRef.current.set(latestAssistantTurn.content, data.audioBase64);
+                playBase64Wav(data.audioBase64);
+            } else {
+                setState("idle");
+            }
         } catch (err: any) {
             setError(err.message);
             setState("idle");
@@ -193,6 +210,9 @@ export default function ElderVoiceSession({
             ]);
 
             if (data.audioBase64) {
+                if (data.assistantReply) {
+                    audioCacheRef.current.set(data.assistantReply, data.audioBase64);
+                }
                 playBase64Wav(data.audioBase64);
             } else {
                 setState("idle");
@@ -274,10 +294,10 @@ export default function ElderVoiceSession({
                         disabled={state === "processing"}
                         aria-label={statusText}
                         className={`relative z-10 w-36 h-36 sm:w-40 sm:h-40 rounded-full flex items-center justify-center shadow-xl transition-transform active:scale-95 focus:outline-none focus:ring-4 focus:ring-amber-400 ${state === "recording"
-                                ? "bg-red-600 hover:bg-red-700 text-white"
-                                : state === "processing"
-                                    ? "bg-stone-400 text-white cursor-wait"
-                                    : "bg-amber-600 hover:bg-amber-700 text-white"
+                            ? "bg-red-600 hover:bg-red-700 text-white"
+                            : state === "processing"
+                                ? "bg-stone-400 text-white cursor-wait"
+                                : "bg-amber-600 hover:bg-amber-700 text-white"
                             }`}
                     >
                         {state === "recording" ? (
