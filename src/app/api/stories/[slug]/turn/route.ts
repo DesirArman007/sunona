@@ -133,6 +133,13 @@ export async function POST(
         });
     } catch (err: any) {
         console.error("POST /api/stories/[slug]/turn error:", err);
-        return NextResponse.json({ error: err.message }, { status: 500 });
+        const rawMessage = err?.message || "Failed to process audio";
+        if (/duration|exceeds|maximum limit|30\s*second/i.test(rawMessage)) {
+            return NextResponse.json(
+                { error: "Recording was a bit too long—please keep each answer under 28 seconds" },
+                { status: 400 }
+            );
+        }
+        return NextResponse.json({ error: rawMessage }, { status: 500 });
     }
 }

@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import LiveWaveform from "@/components/LiveWaveform";
 
 type Turn = {
     id?: string;
@@ -45,6 +46,24 @@ const DEFAULT_LABELS = {
     replay: "Play Question",
 };
 
+const MAX_RECORDING_SECONDS = 28;
+const FINAL_WARNING_SECONDS = 5;
+
+function formatTimer(seconds: number): string {
+    const clamped = Math.max(0, Math.min(seconds, MAX_RECORDING_SECONDS));
+    const mins = Math.floor(clamped / 60);
+    const secs = clamped % 60;
+    return `${mins}:${secs.toString().padStart(2, "0")}`;
+}
+
+function formatTurnError(rawMessage?: string): string {
+    const msg = rawMessage ?? "";
+    if (/duration|exceeds|maximum limit|too long|30\s*second/i.test(msg)) {
+        return "Recording was a bit too long—please keep each answer under 28 seconds";
+    }
+    return msg || "Could not send audio. Please try again.";
+}
+
 type SessionState = "idle" | "recording" | "processing" | "speaking";
 
 export default function ElderVoiceSession({
@@ -64,20 +83,40 @@ export default function ElderVoiceSession({
     // Real Voice Icebreaker state
     const [isPlayingIcebreaker, setIsPlayingIcebreaker] = useState(false);
     const [icebreakerPlayed, setIcebreakerPlayed] = useState(false);
+    const [activeStream, setActiveStream] = useState<MediaStream | null>(null);
 
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
     const audioChunksRef = useRef<Blob[]>([]);
     const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
     const audioCacheRef = useRef(new Map<string, string>());
-    const timerRef = useRef<NodeJS.Timeout | null>(null);
+    const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+    const maxTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const streamRef = useRef<MediaStream | null>(null);
 
     const labels = UI_LABELS[story.language_code] ?? DEFAULT_LABELS;
     const latestAssistantTurn = [...turns].reverse().find((t) => t.role === "assistant");
     const senderLabel = story.sender_name?.trim() || "Your family";
 
+    function clearRecordingTimers() {
+        if (timerRef.current) {
+            clearInterval(timerRef.current);
+            timerRef.current = null;
+        }
+        if (maxTimerRef.current) {
+            clearTimeout(maxTimerRef.current);
+            maxTimerRef.current = null;
+        }
+    }
+
     useEffect(() => {
         return () => {
-            if (timerRef.current) clearInterval(timerRef.current);
+            clearRecordingTimers();
+            if (mediaRecorderRef.current && mediaRecorderRef.current.state === "recording") {
+                mediaRecorderRef.current.onstop = null;
+                mediaRecorderRef.current.stop();
+            }
+            streamRef.current?.getTracks().forEach((track) => track.stop());
+            streamRef.current = null;
             audioPlayerRef.current?.pause();
         };
     }, []);
@@ -201,15 +240,21 @@ export default function ElderVoiceSession({
 
             const recorder = new MediaRecorder(stream, { mimeType });
             mediaRecorderRef.current = recorder;
+            streamRef.current = stream;
             audioChunksRef.current = [];
+            setActiveStream(stream);
 
             recorder.ondataavailable = (e) => {
                 if (e.data.size > 0) audioChunksRef.current.push(e.data);
             };
 
             recorder.onstop = async () => {
+                clearRecordingTimers();
                 stream.getTracks().forEach((track) => track.stop());
-                if (timerRef.current) clearInterval(timerRef.current);
+                if (streamRef.current === stream) {
+                    streamRef.current = null;
+                }
+                setActiveStream(null);
                 setElapsedSec(0);
 
                 const ext = mimeType.includes("mp4") ? "mp4" : "webm";
@@ -224,17 +269,35 @@ export default function ElderVoiceSession({
                 await sendAudioTurn(audioBlob, `recording.${ext}`);
             };
 
+            clearRecordingTimers();
+            const startedAt = Date.now();
             recorder.start();
             setState("recording");
             setElapsedSec(0);
-            timerRef.current = setInterval(() => setElapsedSec((s) => s + 1), 1000);
+
+            timerRef.current = setInterval(() => {
+                const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+                if (elapsed >= MAX_RECORDING_SECONDS) {
+                    setElapsedSec(MAX_RECORDING_SECONDS);
+                    stopRecording();
+                } else {
+                    setElapsedSec(elapsed);
+                }
+            }, 250);
+
+            maxTimerRef.current = setTimeout(() => {
+                setElapsedSec(MAX_RECORDING_SECONDS);
+                stopRecording();
+            }, MAX_RECORDING_SECONDS * 1000);
         } catch {
+            clearRecordingTimers();
             setError("Microphone access is needed. Please tap 'Allow' when your browser asks.");
             setState("idle");
         }
     }
 
     function stopRecording() {
+        clearRecordingTimers();
         if (mediaRecorderRef.current && mediaRecorderRef.current.state === "recording") {
             mediaRecorderRef.current.stop();
         }
@@ -271,7 +334,7 @@ export default function ElderVoiceSession({
                 setState("idle");
             }
         } catch (err: any) {
-            setError(err.message || "Could not send audio. Please try again.");
+            setError(formatTurnError(err?.message));
             setState("idle");
         }
     }
@@ -302,9 +365,13 @@ export default function ElderVoiceSession({
         }
     }
 
+    const isNearLimit =
+        state === "recording" &&
+        elapsedSec >= MAX_RECORDING_SECONDS - FINAL_WARNING_SECONDS;
+
     const statusText =
         state === "recording"
-            ? `${labels.listening} (${elapsedSec}s)`
+            ? labels.listening
             : state === "processing"
                 ? labels.thinking
                 : state === "speaking"
@@ -369,7 +436,8 @@ export default function ElderVoiceSession({
                     </p>
                 )}
 
-                <section className="mt-6 flex flex-col items-center gap-3">
+                <section className="mt-4 flex flex-col items-center gap-3">
+                    <LiveWaveform stream={activeStream} isRecording={state === "recording"} />
                     <button
                         type="button"
                         onClick={handleMicClick}
@@ -393,6 +461,13 @@ export default function ElderVoiceSession({
                         )}
                     </button>
                     <p aria-live="polite" className="text-center text-base font-semibold">{statusText}</p>
+                    <p
+                        className={`h-5 font-mono text-xs tabular-nums transition-opacity duration-200 ${
+                            state === "recording" ? "opacity-100" : "opacity-0"
+                        } ${isNearLimit ? "font-semibold text-amber-700" : "text-umber"}`}
+                    >
+                        {formatTimer(elapsedSec)} / {formatTimer(MAX_RECORDING_SECONDS)}
+                    </p>
                     <p className="text-sm text-umber">
                         {Math.floor(turns.length / 2)}{" "}
                         {Math.floor(turns.length / 2) === 1 ? "memory" : "memories"} captured
