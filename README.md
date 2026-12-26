@@ -36,8 +36,10 @@ Most "call family more" apps stop at **reminder notifications**—they don't cha
 
 > **Testing for the Hackathon?** Click **`Try Demo Story →`** on the homepage to jump straight into a live Hindi voice interview in 1 click—no account or setup required.
 
-- **Live App:** *(Deploying Day 2 on Vercel)*
+- **Live App:** [https://sunona-eight.vercel.app](https://sunona-eight.vercel.app/)
+- **Family Vault:** [https://sunona-eight.vercel.app/vault](https://sunona-eight.vercel.app/vault)
 - **Demo Video:** *(Coming Day 4)*
+
 
 ---
 
