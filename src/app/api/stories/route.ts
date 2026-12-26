@@ -93,6 +93,7 @@ export async function POST(req: Request) {
                 elderName,
                 promptTopic,
                 languageCode,
+                isOpening: true,
                 history: [
                     {
                         role: "user",

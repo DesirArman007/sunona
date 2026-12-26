@@ -29,6 +29,15 @@ const QUICK_PROMPTS = [
   { label: "Favorite family recipe", topic: "Tell me about your favorite family recipe" },
 ];
 
+const DEMO_RELATIONS = [
+  "Mummy",
+  "Papa",
+  "Sister",
+  "Dadi",
+  "Dada",
+  "Brother",
+] as const;
+
 const MAX_ICEBREAKER_SECONDS = 15;
 
 export default function HomePage() {
@@ -43,6 +52,8 @@ export default function HomePage() {
   const [languageCode, setLanguageCode] = useState("hi-IN");
   const [loading, setLoading] = useState(false);
   const [demoLoading, setDemoLoading] = useState(false);
+  const [selectedRelation, setSelectedRelation] =
+    useState<(typeof DEMO_RELATIONS)[number]>("Dadi");
   const [error, setError] = useState<string | null>(null);
   const [createdLink, setCreatedLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -204,14 +215,10 @@ export default function HomePage() {
     setError(null);
 
     try {
-      const res = await fetch("/api/stories", {
+      const res = await fetch("/api/stories/demo", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          elderName: "Dadi",
-          promptTopic: "Tell me about your first train journey",
-          languageCode,
-        }),
+        body: JSON.stringify({ relation: selectedRelation }),
       });
 
       const data = await res.json();
@@ -245,7 +252,7 @@ export default function HomePage() {
       <nav className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 border-b border-linen py-4">
         <Link href="/" className="font-serif text-2xl font-semibold">SunoNa</Link>
         <div className="flex flex-wrap items-center gap-2">
-          <AuthButton next="/" />
+          {user && <AuthButton next="/" />}
           <Link href="/vault" className="btn btn-secondary">Family Vault →</Link>
         </div>
       </nav>
@@ -256,7 +263,7 @@ export default function HomePage() {
             Their stories, in their own words
           </h1>
           <p className="leading-relaxed text-umber">
-            Send your parents or grandparents a link. No login: they just tap, listen and speak in their language.
+            Send your family a link. No login: they just tap, listen, and speak in their language.
           </p>
         </header>
 
@@ -277,7 +284,7 @@ export default function HomePage() {
               Sign in to create a story link
             </h2>
             <p className="leading-relaxed text-umber">
-              Sign in with Google so your family&apos;s stories stay private in your Family Vault. Your elders will never need to log in.
+              Sign in with Google so your family&apos;s stories stay private in your Family Vault. Your family will never need to log in.
             </p>
             <div className="flex justify-center pt-1">
               <AuthButton next="/" />
@@ -416,11 +423,33 @@ export default function HomePage() {
           </section>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-linen pt-5">
-          <p className="text-sm text-umber">Testing for the hackathon? Skip the form.</p>
-          <button type="button" onClick={handleJudgeDemo} disabled={demoLoading} className="btn btn-secondary">
-            {demoLoading ? "Launching..." : "Try Demo Story →"}
-          </button>
+        <div className="space-y-3 border-t border-linen pt-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-umber">Testing for the hackathon? Skip the form.</p>
+            <button type="button" onClick={handleJudgeDemo} disabled={demoLoading} className="btn btn-secondary">
+              {demoLoading ? "Launching..." : "Try Demo Story →"}
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Choose who the demo story is for">
+            {DEMO_RELATIONS.map((relation) => {
+              const isSelected = selectedRelation === relation;
+              return (
+                <button
+                  key={relation}
+                  type="button"
+                  onClick={() => setSelectedRelation(relation)}
+                  aria-pressed={isSelected}
+                  className={`min-h-8 rounded-full border px-3 text-xs font-medium transition-colors ${
+                    isSelected
+                      ? "border-terracotta bg-terracotta text-white"
+                      : "border-linen bg-ivory text-umber hover:border-terracotta hover:text-ink"
+                  }`}
+                >
+                  {relation}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
     </main>

@@ -20,7 +20,6 @@ export default async function FamilyVaultPage() {
                     <Link href="/" className="font-serif text-2xl font-semibold">
                         SunoNa
                     </Link>
-                    <AuthButton next="/vault" />
                 </nav>
 
                 <div className="mx-auto max-w-xl pt-16">
@@ -32,7 +31,7 @@ export default async function FamilyVaultPage() {
                             Sign in with Google to view your family&apos;s saved memories and manage your interview links.
                         </p>
                         <div className="flex justify-center pt-2">
-                            <AuthButton next="/vault" className="btn-primary border-transparent text-white hover:bg-terracotta-dark" />
+                            <AuthButton next="/vault" />
                         </div>
                     </div>
                 </div>

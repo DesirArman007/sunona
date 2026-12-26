@@ -62,6 +62,31 @@ export async function transcribeWithSaaras(
     return data.transcript ?? "";
 }
 
+const HINDI_FAMILY_TERMS: Record<string, string> = {
+    sister: "दीदी",
+    brother: "भैया",
+    mummy: "मम्मी",
+    mom: "मम्मी",
+    mother: "मम्मी",
+    papa: "पापा",
+    dad: "पापा",
+    father: "पापा",
+    dadi: "दादी",
+    dada: "दादा",
+    nani: "नानी",
+    nana: "नाना",
+};
+
+const SIBLING_RELATIONS = new Set(["sister", "brother", "didi", "bhaiya", "दीदी", "भैया"]);
+
+function getFamilyAddress(elderName: string, languageCode: string): string {
+    if (languageCode === "hi-IN") {
+        const mapped = HINDI_FAMILY_TERMS[elderName.trim().toLowerCase()];
+        if (mapped) return mapped;
+    }
+    return elderName;
+}
+
 // 2. Sarvam 105B Conversations — Warm Interviewer with Session Caching
 export async function generateInterviewerReply({
     elderName,
@@ -69,18 +94,41 @@ export async function generateInterviewerReply({
     languageCode,
     history,
     sessionId,
+    isOpening = false,
 }: {
     elderName: string;
     promptTopic: string;
     languageCode: string;
     history: { role: "user" | "assistant"; content: string }[];
     sessionId?: string;
+    isOpening?: boolean;
 }): Promise<string> {
     const langName = LANGUAGE_NAMES[languageCode] ?? "Hindi";
+    const addressName = getFamilyAddress(elderName, languageCode);
+    const isSibling = SIBLING_RELATIONS.has(elderName.trim().toLowerCase());
 
-    const systemPrompt = `You are SunoNa, a warm, respectful Indian family biographer interviewing ${elderName} about: "${promptTopic}".
-Speak ONLY in natural, conversational ${langName} using its native script.
-Keep your reply to 2 short, warm sentences: briefly acknowledge a specific detail they shared, then ask one gentle follow-up question. Never use bullet points, markdown, or emojis.`;
+    const relationshipTone = isSibling
+        ? `Speak to ${addressName} like a close sibling—warm, affectionate, and natural, never stiff or overly formal.`
+        : `Speak to ${addressName} with respectful, affectionate warmth (in Hindi, use natural "आप") as a close family member at home.`;
+
+    const languageRules = `Speak ONLY in natural, everyday spoken ${langName} using its native script, as a close family member talks at home—never formal news-anchor or textbook translation style.
+Address them as "${addressName}". Never use stiff or stranger-like terms like "बहनजी", "भाईसाहब", "महोदय", "श्रीमान", or "श्रीमती".
+${relationshipTone}
+Never use bullet points, markdown, or emojis.`;
+
+    const openingExample =
+        languageCode === "hi-IN"
+            ? `\nExample of the natural tone: "दीदी, बचपन की वो कौन सी मज़ेदार बात है जो आज भी याद आते ही हंसी आ जाती है?"`
+            : "";
+
+    const systemPrompt = isOpening
+        ? `You are SunoNa, helping a family record a memory with ${addressName} about: "${promptTopic}".
+${languageRules}
+ONLY warmly greet ${addressName} and ask about the given topic as a short, open-ended question (1–2 natural sentences max).
+Do NOT invent, assume, or mention any specific past events, anecdotes, or fake memories. Simply ask them to share their own memory.${openingExample}`
+        : `You are SunoNa, helping a family record a memory with ${addressName} about: "${promptTopic}".
+${languageRules}
+Keep your reply to 1–2 short, warm sentences: briefly acknowledge a specific detail they actually shared, then ask one gentle follow-up question.`;
 
     const messages = [
         { role: "system" as const, content: systemPrompt },
