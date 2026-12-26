@@ -3,10 +3,77 @@ import { translateWithMayura } from "@/lib/sarvam";
 
 export async function POST(req: Request) {
     try {
-        const { text, sourceLanguageCode, targetLanguageCode } = await req.json();
+        const body = await req.json();
+        const {
+            text,
+            title,
+            summary,
+            keyMoments,
+            sourceLanguageCode,
+            targetLanguageCode,
+        } = body ?? {};
 
-        if (!text || !sourceLanguageCode || !targetLanguageCode) {
-            return NextResponse.json({ error: "Missing translation fields" }, { status: 400 });
+        if (!sourceLanguageCode || !targetLanguageCode) {
+            return NextResponse.json(
+                { error: "Missing source or target language code" },
+                { status: 400 }
+            );
+        }
+
+        // Structured story translation payload
+        if (
+            title !== undefined ||
+            summary !== undefined ||
+            Array.isArray(keyMoments)
+        ) {
+            const hasContent =
+                (typeof title === "string" && title.trim().length > 0) ||
+                (typeof summary === "string" && summary.trim().length > 0) ||
+                (Array.isArray(keyMoments) && keyMoments.length > 0);
+
+            if (!hasContent) {
+                return NextResponse.json(
+                    { error: "No story text provided to translate" },
+                    { status: 400 }
+                );
+            }
+
+            const [translatedTitle, translatedSummary, translatedKeyMoments] =
+                await Promise.all([
+                    typeof title === "string" && title.trim()
+                        ? translateWithMayura(title, sourceLanguageCode, targetLanguageCode)
+                        : Promise.resolve(""),
+                    typeof summary === "string" && summary.trim()
+                        ? translateWithMayura(summary, sourceLanguageCode, targetLanguageCode)
+                        : Promise.resolve(""),
+                    Array.isArray(keyMoments) && keyMoments.length > 0
+                        ? Promise.all(
+                              keyMoments.map((moment: unknown) =>
+                                  typeof moment === "string" && moment.trim()
+                                      ? translateWithMayura(
+                                            moment,
+                                            sourceLanguageCode,
+                                            targetLanguageCode
+                                        )
+                                      : Promise.resolve("")
+                              )
+                          )
+                        : Promise.resolve([]),
+                ]);
+
+            return NextResponse.json({
+                title: translatedTitle,
+                summary: translatedSummary,
+                keyMoments: translatedKeyMoments.filter(Boolean),
+            });
+        }
+
+        // Single-text translation payload (backwards compatible)
+        if (!text || typeof text !== "string" || !text.trim()) {
+            return NextResponse.json(
+                { error: "Missing translation fields" },
+                { status: 400 }
+            );
         }
 
         const translatedText = await translateWithMayura(
@@ -18,6 +85,9 @@ export async function POST(req: Request) {
         return NextResponse.json({ translatedText });
     } catch (err: any) {
         console.error("POST /api/translate error:", err);
-        return NextResponse.json({ error: err.message }, { status: 500 });
+        return NextResponse.json(
+            { error: err?.message || "Translation failed" },
+            { status: 500 }
+        );
     }
 }

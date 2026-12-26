@@ -58,14 +58,17 @@ export default function VaultStoryCard({
     canDelete?: boolean;
 }) {
     const summary = story.summary_json;
+    const originalTitle = summary?.title || story.prompt_topic;
+    const originalSummary = summary?.summary || "";
+    const originalKeyMoments = summary?.keyMoments ?? [];
+
     const [selectedLang, setSelectedLang] = useState<string>(story.language_code);
-    const [displayTitle, setDisplayTitle] = useState<string>(
-        summary?.title || story.prompt_topic
-    );
-    const [displaySummary, setDisplaySummary] = useState<string>(
-        summary?.summary || ""
-    );
+    const [displayTitle, setDisplayTitle] = useState<string>(originalTitle);
+    const [displaySummary, setDisplaySummary] = useState<string>(originalSummary);
+    const [displayKeyMoments, setDisplayKeyMoments] = useState<string[]>(originalKeyMoments);
     const [isTranslating, setIsTranslating] = useState(false);
+    const [translationError, setTranslationError] = useState<string | null>(null);
+    const [audioError, setAudioError] = useState<string | null>(null);
     const [isSpeaking, setIsSpeaking] = useState(false);
     const [isPlayingOriginal, setIsPlayingOriginal] = useState(false);
     const [originalClipIndex, setOriginalClipIndex] = useState(0);
@@ -73,6 +76,7 @@ export default function VaultStoryCard({
     const [copiedLink, setCopiedLink] = useState(false);
     const [isGeneratingPostcard, setIsGeneratingPostcard] = useState(false);
     const [origin, setOrigin] = useState("");
+    const translationRequestRef = useRef(0);
 
     useEffect(() => {
         setOrigin(window.location.origin);
@@ -94,22 +98,34 @@ export default function VaultStoryCard({
         shareUrl,
     });
 
+    const hasDistinctEnglishCache =
+        story.language_code !== "en-IN" &&
+        Boolean(summary?.englishSummary) &&
+        summary?.englishSummary?.trim() !== originalSummary.trim();
+
     const translationCacheRef = useRef(
-        new Map<string, { title: string; summary: string }>([
+        new Map<
+            string,
+            { title: string; summary: string; keyMoments: string[]; hasTranslatedMoments: boolean }
+        >([
             [
                 story.language_code,
                 {
-                    title: summary?.title || story.prompt_topic,
-                    summary: summary?.summary || "",
+                    title: originalTitle,
+                    summary: originalSummary,
+                    keyMoments: originalKeyMoments,
+                    hasTranslatedMoments: true,
                 },
             ],
-            ...(summary?.englishSummary
+            ...(hasDistinctEnglishCache
                 ? [
                     [
                         "en-IN",
                         {
-                            title: summary.englishTitle || story.prompt_topic,
-                            summary: summary.englishSummary,
+                            title: summary?.englishTitle || originalTitle,
+                            summary: summary?.englishSummary || "",
+                            keyMoments: originalKeyMoments,
+                            hasTranslatedMoments: originalKeyMoments.length === 0,
                         },
                     ] as const,
                 ]
@@ -223,58 +239,120 @@ export default function VaultStoryCard({
     }
 
     async function handleLanguageChange(targetLang: string) {
+        const requestId = ++translationRequestRef.current;
+        setTranslationError(null);
+        setAudioError(null);
+
+        // Stop any summary audio currently speaking in the previous language
+        if (isSpeaking) {
+            stopAllAudio();
+        }
+
         setSelectedLang(targetLang);
 
         const cached = translationCacheRef.current.get(targetLang);
         if (cached) {
             setDisplayTitle(cached.title);
             setDisplaySummary(cached.summary);
+            setDisplayKeyMoments(cached.keyMoments);
+
+            // If title & summary were pre-seeded without translated keyMoments, fetch only keyMoments
+            if (cached.hasTranslatedMoments || originalKeyMoments.length === 0) {
+                setIsTranslating(false);
+                return;
+            }
+
+            try {
+                const res = await fetch("/api/translate", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        keyMoments: originalKeyMoments,
+                        sourceLanguageCode: story.language_code,
+                        targetLanguageCode: targetLang,
+                    }),
+                });
+                const data = await res.json();
+                if (requestId !== translationRequestRef.current) return;
+                if (!res.ok) {
+                    throw new Error(data?.error || "Could not translate key moments");
+                }
+                const translatedMoments = Array.isArray(data.keyMoments)
+                    ? data.keyMoments
+                    : originalKeyMoments;
+                translationCacheRef.current.set(targetLang, {
+                    ...cached,
+                    keyMoments: translatedMoments,
+                    hasTranslatedMoments: true,
+                });
+                setDisplayKeyMoments(translatedMoments);
+            } catch (err) {
+                if (requestId !== translationRequestRef.current) return;
+                console.error("Key moments translation failed:", err);
+                setTranslationError("Could not translate key moments right now.");
+            }
             return;
         }
 
-        if (!summary?.summary) return;
+        if (!originalSummary && !originalTitle) return;
         setIsTranslating(true);
 
         try {
-            const [titleRes, summaryRes] = await Promise.all([
-                fetch("/api/translate", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        text: summary.title || story.prompt_topic,
-                        sourceLanguageCode: story.language_code,
-                        targetLanguageCode: targetLang,
-                    }),
+            const res = await fetch("/api/translate", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    title: originalTitle,
+                    summary: originalSummary,
+                    keyMoments: originalKeyMoments,
+                    sourceLanguageCode: story.language_code,
+                    targetLanguageCode: targetLang,
                 }),
-                fetch("/api/translate", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        text: summary.summary,
-                        sourceLanguageCode: story.language_code,
-                        targetLanguageCode: targetLang,
-                    }),
-                }),
-            ]);
+            });
 
-            const [titleData, summaryData] = await Promise.all([
-                titleRes.json(),
-                summaryRes.json(),
-            ]);
+            const data = await res.json();
+            if (requestId !== translationRequestRef.current) return;
 
-            const newTitle = titleData.translatedText || summary.title;
-            const newSummary = summaryData.translatedText || summary.summary;
+            if (!res.ok) {
+                throw new Error(data?.error || "Translation failed");
+            }
+
+            const newTitle = data.title || originalTitle;
+            const newSummary = data.summary || "";
+            const newKeyMoments = Array.isArray(data.keyMoments)
+                ? data.keyMoments
+                : originalKeyMoments;
+
+            if (!newSummary && originalSummary) {
+                throw new Error("Empty translation returned");
+            }
 
             translationCacheRef.current.set(targetLang, {
                 title: newTitle,
                 summary: newSummary,
+                keyMoments: newKeyMoments,
+                hasTranslatedMoments: true,
             });
             setDisplayTitle(newTitle);
             setDisplaySummary(newSummary);
-        } catch (err) {
+            setDisplayKeyMoments(newKeyMoments);
+        } catch (err: any) {
+            if (requestId !== translationRequestRef.current) return;
             console.error("Translation failed:", err);
+            const targetLabel =
+                LANGUAGES.find((l) => l.code === targetLang)?.label ?? targetLang;
+            setTranslationError(
+                `Couldn't translate to ${targetLabel}. Showing original language.`
+            );
+            // Revert displayed text + dropdown cleanly to original so Read Summary matches text
+            setSelectedLang(story.language_code);
+            setDisplayTitle(originalTitle);
+            setDisplaySummary(originalSummary);
+            setDisplayKeyMoments(originalKeyMoments);
         } finally {
-            setIsTranslating(false);
+            if (requestId === translationRequestRef.current) {
+                setIsTranslating(false);
+            }
         }
     }
 
@@ -284,7 +362,10 @@ export default function VaultStoryCard({
             return;
         }
 
+        if (isTranslating || !displaySummary.trim()) return;
+
         stopAllAudio();
+        setAudioError(null);
         setIsSpeaking(true);
         try {
             const res = await fetch("/api/speak", {
@@ -297,14 +378,21 @@ export default function VaultStoryCard({
             });
 
             const data = await res.json();
-            if (!res.ok || !data.audioBase64) throw new Error("TTS failed");
+            if (!res.ok || !data.audioBase64) {
+                throw new Error(data?.error || "TTS failed");
+            }
 
             const audio = new Audio(`data:audio/wav;base64,${data.audioBase64}`);
             audioRef.current = audio;
             audio.onended = () => setIsSpeaking(false);
-            audio.onerror = () => setIsSpeaking(false);
+            audio.onerror = () => {
+                setAudioError("Could not play summary audio. Please try again.");
+                setIsSpeaking(false);
+            };
             await audio.play();
-        } catch {
+        } catch (err) {
+            console.error("Read summary failed:", err);
+            setAudioError("Could not generate summary audio. Please try again.");
             setIsSpeaking(false);
         }
     }
@@ -357,6 +445,7 @@ export default function VaultStoryCard({
                 <button
                     type="button"
                     onClick={handleReadSummary}
+                    disabled={isTranslating || !displaySummary.trim()}
                     className={`btn ${isSpeaking
                             ? "bg-ink text-white"
                             : elderAudioUrls.length > 0
@@ -387,15 +476,24 @@ export default function VaultStoryCard({
                 )}
             </div>
 
+            {(translationError || audioError) && (
+                <p
+                    role="alert"
+                    className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800"
+                >
+                    {translationError || audioError}
+                </p>
+            )}
+
             <p lang={selectedLang} className="break-words font-serif text-[18px] leading-[1.8]">
-                {isTranslating ? "Translating memory with Mayura..." : displaySummary}
+                {isTranslating ? "Translating memory..." : displaySummary}
             </p>
 
-            {summary?.keyMoments && summary.keyMoments.length > 0 && (
+            {displayKeyMoments.length > 0 && (
                 <div className="space-y-2">
                     <h3 className="text-sm font-semibold text-umber">Key Moments</h3>
                     <ul className="flex flex-wrap gap-2">
-                        {summary.keyMoments.map((moment, idx) => (
+                        {displayKeyMoments.map((moment, idx) => (
                             <li key={idx} className="rounded-2xl border border-linen bg-parchment px-3 py-1.5 text-sm">
                                 {moment}
                             </li>
