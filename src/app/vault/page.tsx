@@ -16,9 +16,12 @@ export default async function FamilyVaultPage() {
             <div className="max-w-3xl mx-auto space-y-8">
                 <header className="flex flex-wrap items-center justify-between gap-4">
                     <div>
-                        <p className="text-sm font-semibold uppercase tracking-widest text-amber-800">
-                            SunoNa Archive
-                        </p>
+                        <Link
+                            href="/"
+                            className="inline-flex items-center gap-1 text-sm font-semibold text-amber-800 hover:text-amber-950 mb-1"
+                        >
+                            ← Back to Home
+                        </Link>
                         <h1 className="text-3xl sm:text-4xl font-bold text-stone-900">
                             Family Memory Vault
                         </h1>
@@ -28,9 +31,10 @@ export default async function FamilyVaultPage() {
                         href="/"
                         className="px-5 py-2.5 rounded-full bg-amber-600 hover:bg-amber-700 text-white font-semibold text-sm shadow-sm transition"
                     >
-                        + Record New Story
+                        + Generate Magic Link
                     </Link>
                 </header>
+
 
                 {!stories || stories.length === 0 ? (
                     <div className="bg-white rounded-3xl border border-amber-200 p-10 text-center space-y-4">

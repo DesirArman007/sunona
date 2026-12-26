@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { buildWhatsAppShareUrl } from "@/lib/whatsapp";
 
 const LANGUAGES = [
   { code: "hi-IN", label: "Hindi (हिन्दी)" },
@@ -98,13 +100,30 @@ export default function HomePage() {
   }
 
   const whatsappUrl = createdLink
-    ? `https://wa.me/?text=${encodeURIComponent(
-      `Namaste ${elderName}! I want to hear your story about "${promptTopic}". Just tap this link and press the big mic button to talk: ${createdLink}`
-    )}`
-    : "#";
+    ? buildWhatsAppShareUrl({
+      elderName,
+      promptTopic,
+      languageCode,
+      magicLink: createdLink,
+    })
+    : "";
+
 
   return (
     <main className="min-h-screen bg-amber-50/60 text-stone-900 flex flex-col items-center justify-center px-5 py-12">
+
+      <nav className="w-full max-w-2xl mx-auto flex items-center justify-between pb-6">
+        <Link href="/" className="text-xl font-bold text-amber-900 tracking-tight">
+          SunoNa
+        </Link>
+        <Link
+          href="/vault"
+          className="px-4 py-2 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-950 font-semibold text-sm transition"
+        >
+          Family Vault →
+        </Link>
+      </nav>
+
       <div className="w-full max-w-xl space-y-8">
         {/* Hero */}
         <header className="text-center space-y-3">
