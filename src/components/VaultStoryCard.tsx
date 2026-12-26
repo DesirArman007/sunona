@@ -10,6 +10,8 @@ type SummaryJson = {
     keyMoments?: string[];
     englishTitle?: string;
     englishSummary?: string;
+    followUpQuestion?: string;
+    followUpPrompt?: string;
 };
 
 type StoryTurn = {
@@ -68,6 +70,11 @@ export default function VaultStoryCard({
     const [originalClipIndex, setOriginalClipIndex] = useState(0);
     const [showTranscript, setShowTranscript] = useState(false);
     const [copiedLink, setCopiedLink] = useState(false);
+    const [origin, setOrigin] = useState("");
+
+    useEffect(() => {
+        setOrigin(window.location.origin);
+    }, []);
 
     const sortedTurns = [...(story.story_turns ?? [])].sort(
         (a, b) => a.turn_index - b.turn_index
@@ -77,9 +84,12 @@ export default function VaultStoryCard({
         .filter((t) => t.role === "user" && t.audio_url)
         .map((t) => t.audio_url as string);
 
+    const shareUrl = origin ? `${origin}/vault/${story.slug}` : undefined;
+
     const followUpUrl = buildFollowUpWhatsAppUrl({
         elderName: story.elder_name,
         storyTitle: displayTitle || story.prompt_topic,
+        shareUrl,
     });
 
     const translationCacheRef = useRef(

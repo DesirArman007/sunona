@@ -42,13 +42,29 @@ export function buildWhatsAppShareUrl({
 
     return `https://wa.me/?text=${encodeURIComponent(message)}`;
 }
+const FOLLOW_UP_RELATION_TERMS: Record<string, string> = {
+    brother: "Bhaiya",
+    sister: "Didi",
+};
+
+function getFollowUpGreetingName(elderName: string): string {
+    const mapped = FOLLOW_UP_RELATION_TERMS[elderName.trim().toLowerCase()];
+    return mapped ?? elderName;
+}
+
 export function buildFollowUpWhatsAppUrl({
     elderName,
     storyTitle,
+    shareUrl,
 }: {
     elderName: string;
     storyTitle: string;
+    shareUrl?: string;
 }): string {
-    const message = `Hi ${elderName}, I just listened to your story "${storyTitle}" on SunoNa and loved hearing your voice! Are you free for a quick call later so you can tell me more?`;
+    const greetingName = getFollowUpGreetingName(elderName);
+    const body = `Hi ${greetingName}, I just listened to your story "${storyTitle}" on SunoNa and loved hearing your voice! Are you free for a quick call later so you can tell me more?`;
+
+    const message = shareUrl ? `${body}\n\nListen here: ${shareUrl}` : body;
+
     return `https://wa.me/?text=${encodeURIComponent(message)}`;
 }

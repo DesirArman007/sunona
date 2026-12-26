@@ -72,6 +72,10 @@ export default function HomePage() {
     if (params.get("auth_error") === "true") {
       setAuthError(true);
     }
+    const nameParam = params.get("name")?.trim();
+    if (nameParam) {
+      setElderName(nameParam);
+    }
 
     const supabase = createClient();
     let active = true;
