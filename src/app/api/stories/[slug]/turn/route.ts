@@ -6,6 +6,39 @@ import {
     speakWithBulbul,
 } from "@/lib/sarvam";
 
+async function uploadElderAudio(
+    storyId: string,
+    audioFile: File
+): Promise<string | null> {
+    try {
+        const ext = audioFile.type.includes("mp4") ? "mp4" : "webm";
+        const filePath = `${storyId}/${Date.now()}.${ext}`;
+        const arrayBuffer = await audioFile.arrayBuffer();
+
+        const { error } = await supabaseAdmin.storage
+            .from("story-audio")
+            .upload(filePath, Buffer.from(arrayBuffer), {
+                contentType: audioFile.type || "audio/webm",
+                upsert: false,
+            });
+
+        if (error) {
+            console.error("Supabase Storage upload error:", error);
+            return null;
+        }
+
+        const { data } = supabaseAdmin.storage
+            .from("story-audio")
+            .getPublicUrl(filePath);
+
+        return data.publicUrl;
+    } catch (err) {
+        console.error("Audio upload failed:", err);
+        return null;
+    }
+}
+
+
 export async function POST(
     req: Request,
     { params }: { params: Promise<{ slug: string }> }
@@ -39,7 +72,11 @@ export async function POST(
         const turns = existingTurns ?? [];
 
         // 2. Transcribe elder's voice with Saaras v4
-        const userTranscript = await transcribeWithSaaras(audioFile, story.language_code);
+        // 2. Transcribe elder's voice with Saaras v4 & upload raw audio in parallel
+        const [userTranscript, elderAudioUrl] = await Promise.all([
+            transcribeWithSaaras(audioFile, story.language_code),
+            uploadElderAudio(story.id, audioFile),
+        ]);
 
         if (!userTranscript) {
             return NextResponse.json(
@@ -47,6 +84,7 @@ export async function POST(
                 { status: 422 }
             );
         }
+
 
         // 3. Build conversation history & get follow-up from Sarvam 105B Conversations
         const history = [
@@ -72,6 +110,7 @@ export async function POST(
                     role: "user",
                     content: userTranscript,
                     turn_index: nextIndex,
+                    audio_url: elderAudioUrl,
                 },
                 {
                     story_id: story.id,
@@ -81,6 +120,7 @@ export async function POST(
                 },
             ]),
         ]);
+
 
         if (dbResult.error) {
             console.error("Failed to save turns:", dbResult.error);

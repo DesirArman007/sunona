@@ -8,8 +8,9 @@ export const dynamic = "force-dynamic";
 export default async function FamilyVaultPage() {
     const { data: stories } = await supabaseAdmin
         .from("stories")
-        .select("*")
+        .select("*, story_turns(id, role, content, turn_index, audio_url)")
         .order("created_at", { ascending: false });
+
 
     const completedStories = (stories ?? []).filter(
         (s) => s.status === "completed"

@@ -42,3 +42,13 @@ export function buildWhatsAppShareUrl({
 
     return `https://wa.me/?text=${encodeURIComponent(message)}`;
 }
+export function buildFollowUpWhatsAppUrl({
+    elderName,
+    storyTitle,
+}: {
+    elderName: string;
+    storyTitle: string;
+}): string {
+    const message = `Hi ${elderName}, I just listened to your story "${storyTitle}" on SunoNa and loved hearing your voice! Are you free for a quick call later so you can tell me more?`;
+    return `https://wa.me/?text=${encodeURIComponent(message)}`;
+}

@@ -2,12 +2,22 @@
 
 import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { buildFollowUpWhatsAppUrl } from "@/lib/whatsapp";
+
 type SummaryJson = {
     title: string;
     summary: string;
     keyMoments?: string[];
     englishTitle?: string;
     englishSummary?: string;
+};
+
+type StoryTurn = {
+    id: string;
+    role: string;
+    content: string;
+    turn_index: number;
+    audio_url?: string | null;
 };
 
 type VaultStory = {
@@ -18,6 +28,7 @@ type VaultStory = {
     language_code: string;
     created_at: string;
     summary_json: SummaryJson | null;
+    story_turns?: StoryTurn[];
 };
 
 const LANGUAGES = [
@@ -34,8 +45,6 @@ const LANGUAGES = [
     { code: "od-IN", label: "Odia (ଓଡ଼ିଆ)" },
 ];
 
-
-
 export default function VaultStoryCard({ story }: { story: VaultStory }) {
     const summary = story.summary_json;
     const [selectedLang, setSelectedLang] = useState<string>(story.language_code);
@@ -47,6 +56,16 @@ export default function VaultStoryCard({ story }: { story: VaultStory }) {
     );
     const [isTranslating, setIsTranslating] = useState(false);
     const [isSpeaking, setIsSpeaking] = useState(false);
+    const [showTranscript, setShowTranscript] = useState(false);
+
+    const sortedTurns = [...(story.story_turns ?? [])].sort(
+        (a, b) => a.turn_index - b.turn_index
+    );
+
+    const followUpUrl = buildFollowUpWhatsAppUrl({
+        elderName: story.elder_name,
+        storyTitle: displayTitle || story.prompt_topic,
+    });
 
     const translationCacheRef = useRef(
         new Map<string, { title: string; summary: string }>([
@@ -73,6 +92,7 @@ export default function VaultStoryCard({ story }: { story: VaultStory }) {
 
     const router = useRouter();
     const [isDeleting, setIsDeleting] = useState(false);
+    const audioRef = useRef<HTMLAudioElement | null>(null);
 
     async function handleDelete() {
         if (!confirm(`Delete this memory from ${story.elder_name}?`)) return;
@@ -86,9 +106,6 @@ export default function VaultStoryCard({ story }: { story: VaultStory }) {
             setIsDeleting(false);
         }
     }
-
-
-    const audioRef = useRef<HTMLAudioElement | null>(null);
 
     async function handleLanguageChange(targetLang: string) {
         setSelectedLang(targetLang);
@@ -155,14 +172,6 @@ export default function VaultStoryCard({ story }: { story: VaultStory }) {
 
         setIsSpeaking(true);
         try {
-            // Speak in the currently viewed language (fallback to native if English)
-            const speakLang =
-                selectedLang === "en-IN" ? story.language_code : selectedLang;
-            const speakText =
-                selectedLang === "en-IN"
-                    ? summary?.summary || displaySummary
-                    : displaySummary;
-
             const res = await fetch("/api/speak", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -171,7 +180,6 @@ export default function VaultStoryCard({ story }: { story: VaultStory }) {
                     languageCode: selectedLang,
                 }),
             });
-
 
             const data = await res.json();
             if (!res.ok || !data.audioBase64) throw new Error("TTS failed");
@@ -249,6 +257,62 @@ export default function VaultStoryCard({ story }: { story: VaultStory }) {
                             </li>
                         ))}
                     </ul>
+                </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-linen pt-4">
+                {sortedTurns.length > 0 && (
+                    <button
+                        type="button"
+                        onClick={() => setShowTranscript((prev) => !prev)}
+                        className="text-sm font-semibold text-amber-800 hover:text-amber-950 transition"
+                    >
+                        {showTranscript
+                            ? "Hide Full Conversation ↑"
+                            : `Hear ${story.elder_name}'s Voice & Transcript (${sortedTurns.length}) ↓`}
+                    </button>
+                )}
+
+                <a
+                    href={followUpUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-emerald-700 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-800"
+                >
+                    Call / Follow up with {story.elder_name} →
+                </a>
+            </div>
+
+            {showTranscript && sortedTurns.length > 0 && (
+                <div className="space-y-3 rounded-2xl border border-linen bg-parchment p-4">
+                    {sortedTurns.map((turn) => {
+                        const isElder = turn.role === "user";
+                        return (
+                            <div
+                                key={turn.id}
+                                className={`rounded-xl p-3.5 ${isElder
+                                        ? "border border-linen bg-ivory"
+                                        : "bg-transparent pl-2"
+                                    }`}
+                            >
+                                <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-umber">
+                                    {isElder ? `${story.elder_name} (Original Voice)` : "SunoNa"}
+                                </p>
+                                <p className="text-sm leading-relaxed">
+                                    {turn.content}
+                                </p>
+
+                                {isElder && turn.audio_url && (
+                                    <audio
+                                        controls
+                                        preload="none"
+                                        src={turn.audio_url}
+                                        className="mt-2.5 h-9 w-full"
+                                    />
+                                )}
+                            </div>
+                        );
+                    })}
                 </div>
             )}
         </article>
