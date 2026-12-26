@@ -11,9 +11,10 @@ export default async function StoryMagicLinkPage({
 
     const { data: story, error } = await supabaseAdmin
         .from("stories")
-        .select("id, slug, elder_name, prompt_topic, language_code, status")
+        .select("id, slug, elder_name, sender_name, icebreaker_audio_url, prompt_topic, language_code, status")
         .eq("slug", slug)
         .single();
+
 
     if (error || !story) {
         notFound();

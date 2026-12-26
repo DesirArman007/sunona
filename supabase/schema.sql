@@ -3,6 +3,8 @@ create table public.stories (
   id uuid primary key default gen_random_uuid(),
   slug text unique not null, -- short magic-link ID (e.g. "dadi-train-8f2a")
   elder_name text not null,
+  sender_name TEXT,
+  icebreaker_audio_url TEXT,
   prompt_topic text not null, -- e.g. "Tell me about your first train journey"
   language_code text not null default 'hi-IN',
   status text not null default 'active', -- 'active' | 'completed'
@@ -30,5 +32,7 @@ alter table public.story_turns disable row level security;
 
 -- 4. Create a public storage bucket for audio recordings
 insert into storage.buckets (id, name, public)
-values ('katha-audio', 'katha-audio', true)
+values ('story-audio', 'story-audio', true)
 on conflict (id) do nothing;
+
+

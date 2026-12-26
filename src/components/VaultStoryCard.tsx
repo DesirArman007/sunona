@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { buildFollowUpWhatsAppUrl } from "@/lib/whatsapp";
 
@@ -24,6 +24,8 @@ type VaultStory = {
     id: string;
     slug: string;
     elder_name: string;
+    sender_name?: string | null;
+    icebreaker_audio_url?: string | null;
     prompt_topic: string;
     language_code: string;
     created_at: string;
@@ -56,11 +58,18 @@ export default function VaultStoryCard({ story }: { story: VaultStory }) {
     );
     const [isTranslating, setIsTranslating] = useState(false);
     const [isSpeaking, setIsSpeaking] = useState(false);
+    const [isPlayingOriginal, setIsPlayingOriginal] = useState(false);
+    const [originalClipIndex, setOriginalClipIndex] = useState(0);
     const [showTranscript, setShowTranscript] = useState(false);
+    const [copiedLink, setCopiedLink] = useState(false);
 
     const sortedTurns = [...(story.story_turns ?? [])].sort(
         (a, b) => a.turn_index - b.turn_index
     );
+
+    const elderAudioUrls = sortedTurns
+        .filter((t) => t.role === "user" && t.audio_url)
+        .map((t) => t.audio_url as string);
 
     const followUpUrl = buildFollowUpWhatsAppUrl({
         elderName: story.elder_name,
@@ -94,8 +103,76 @@ export default function VaultStoryCard({ story }: { story: VaultStory }) {
     const [isDeleting, setIsDeleting] = useState(false);
     const audioRef = useRef<HTMLAudioElement | null>(null);
 
+    useEffect(() => {
+        return () => {
+            audioRef.current?.pause();
+        };
+    }, []);
+
+    function stopAllAudio() {
+        if (audioRef.current) {
+            audioRef.current.pause();
+            audioRef.current.onended = null;
+            audioRef.current.onerror = null;
+            audioRef.current = null;
+        }
+        setIsSpeaking(false);
+        setIsPlayingOriginal(false);
+    }
+
+    function playOriginalClipAt(index: number) {
+        if (index >= elderAudioUrls.length) {
+            setIsPlayingOriginal(false);
+            setOriginalClipIndex(0);
+            return;
+        }
+
+        const audio = new Audio(elderAudioUrls[index]);
+        audioRef.current = audio;
+        setOriginalClipIndex(index);
+        setIsPlayingOriginal(true);
+
+        audio.onended = () => playOriginalClipAt(index + 1);
+        audio.onerror = () => playOriginalClipAt(index + 1);
+        audio.play().catch(() => {
+            setIsPlayingOriginal(false);
+        });
+    }
+
+    function handlePlayOriginalVoice() {
+        if (elderAudioUrls.length === 0) return;
+
+        if (isPlayingOriginal) {
+            stopAllAudio();
+            return;
+        }
+
+        stopAllAudio();
+        playOriginalClipAt(0);
+    }
+
+    async function handleShareStory() {
+        const shareUrl = `${window.location.origin}/vault/${story.slug}`;
+        if (navigator.share) {
+            try {
+                await navigator.share({
+                    title: `${story.elder_name}'s Story — ${displayTitle}`,
+                    text: `Listen to ${story.elder_name}'s memory on SunoNa`,
+                    url: shareUrl,
+                });
+                return;
+            } catch {
+                // Fall back to clipboard if user cancels native share
+            }
+        }
+        await navigator.clipboard.writeText(shareUrl);
+        setCopiedLink(true);
+        setTimeout(() => setCopiedLink(false), 2000);
+    }
+
     async function handleDelete() {
         if (!confirm(`Delete this memory from ${story.elder_name}?`)) return;
+        stopAllAudio();
         setIsDeleting(true);
         try {
             const res = await fetch(`/api/stories/${story.slug}`, {
@@ -163,13 +240,13 @@ export default function VaultStoryCard({ story }: { story: VaultStory }) {
         }
     }
 
-    async function handleListen() {
-        if (isSpeaking && audioRef.current) {
-            audioRef.current.pause();
-            setIsSpeaking(false);
+    async function handleReadSummary() {
+        if (isSpeaking) {
+            stopAllAudio();
             return;
         }
 
+        stopAllAudio();
         setIsSpeaking(true);
         try {
             const res = await fetch("/api/speak", {
@@ -212,6 +289,18 @@ export default function VaultStoryCard({ story }: { story: VaultStory }) {
             </header>
 
             <div className="flex flex-wrap items-center gap-2 border-y border-linen py-3">
+                {elderAudioUrls.length > 0 && (
+                    <button
+                        type="button"
+                        onClick={handlePlayOriginalVoice}
+                        className={`btn ${isPlayingOriginal ? "bg-ink text-white" : "btn-primary"}`}
+                    >
+                        {isPlayingOriginal
+                            ? `⏹ Stop (${originalClipIndex + 1}/${elderAudioUrls.length})`
+                            : `▶ Play ${story.elder_name}'s Voice`}
+                    </button>
+                )}
+
                 <select
                     value={selectedLang}
                     onChange={(e) => handleLanguageChange(e.target.value)}
@@ -226,13 +315,28 @@ export default function VaultStoryCard({ story }: { story: VaultStory }) {
                         </option>
                     ))}
                 </select>
+
                 <button
                     type="button"
-                    onClick={handleListen}
-                    className={`btn min-w-28 ${isSpeaking ? "bg-ink text-white" : "btn-primary"}`}
+                    onClick={handleReadSummary}
+                    className={`btn ${isSpeaking
+                            ? "bg-ink text-white"
+                            : elderAudioUrls.length > 0
+                                ? "btn-secondary"
+                                : "btn-primary"
+                        }`}
                 >
-                    {isSpeaking ? "⏹ Stop" : "🔊 Listen"}
+                    {isSpeaking ? "⏹ Stop" : "🔊 Read Summary"}
                 </button>
+
+                <button
+                    type="button"
+                    onClick={handleShareStory}
+                    className="btn btn-secondary text-sm"
+                >
+                    {copiedLink ? "✓ Link Copied" : "Share Memory"}
+                </button>
+
                 <button
                     type="button"
                     onClick={handleDelete}
@@ -269,7 +373,7 @@ export default function VaultStoryCard({ story }: { story: VaultStory }) {
                     >
                         {showTranscript
                             ? "Hide Full Conversation ↑"
-                            : `Hear ${story.elder_name}'s Voice & Transcript (${sortedTurns.length}) ↓`}
+                            : `View Full Transcript & Clips (${sortedTurns.length}) ↓`}
                     </button>
                 )}
 
@@ -285,22 +389,32 @@ export default function VaultStoryCard({ story }: { story: VaultStory }) {
 
             {showTranscript && sortedTurns.length > 0 && (
                 <div className="space-y-3 rounded-2xl border border-linen bg-parchment p-4">
+                    {story.icebreaker_audio_url && (
+                        <div className="rounded-xl border border-terracotta/40 bg-ivory p-3.5">
+                            <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-umber">
+                                {story.sender_name?.trim() || "Family"} (Voice Greeting)
+                            </p>
+                            <audio
+                                controls
+                                preload="none"
+                                src={story.icebreaker_audio_url}
+                                className="mt-1.5 h-9 w-full"
+                            />
+                        </div>
+                    )}
+
                     {sortedTurns.map((turn) => {
                         const isElder = turn.role === "user";
                         return (
                             <div
                                 key={turn.id}
-                                className={`rounded-xl p-3.5 ${isElder
-                                        ? "border border-linen bg-ivory"
-                                        : "bg-transparent pl-2"
+                                className={`rounded-xl p-3.5 ${isElder ? "border border-linen bg-ivory" : "bg-transparent pl-2"
                                     }`}
                             >
                                 <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-umber">
                                     {isElder ? `${story.elder_name} (Original Voice)` : "SunoNa"}
                                 </p>
-                                <p className="text-sm leading-relaxed">
-                                    {turn.content}
-                                </p>
+                                <p className="text-sm leading-relaxed">{turn.content}</p>
 
                                 {isElder && turn.audio_url && (
                                     <audio

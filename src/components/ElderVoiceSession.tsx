@@ -14,6 +14,8 @@ type Story = {
     id: string;
     slug: string;
     elder_name: string;
+    sender_name?: string | null;
+    icebreaker_audio_url?: string | null;
     prompt_topic: string;
     language_code: string;
     status: string;
@@ -59,18 +61,19 @@ export default function ElderVoiceSession({
     const router = useRouter();
     const [isArchiving, setIsArchiving] = useState(false);
 
+    // Real Voice Icebreaker state
+    const [isPlayingIcebreaker, setIsPlayingIcebreaker] = useState(false);
+    const [icebreakerPlayed, setIcebreakerPlayed] = useState(false);
 
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
     const audioChunksRef = useRef<Blob[]>([]);
     const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
     const audioCacheRef = useRef(new Map<string, string>());
-
-
-
     const timerRef = useRef<NodeJS.Timeout | null>(null);
 
     const labels = UI_LABELS[story.language_code] ?? DEFAULT_LABELS;
     const latestAssistantTurn = [...turns].reverse().find((t) => t.role === "assistant");
+    const senderLabel = story.sender_name?.trim() || "Your family";
 
     useEffect(() => {
         return () => {
@@ -98,9 +101,54 @@ export default function ElderVoiceSession({
         });
     }
 
+    function handlePlayIcebreaker() {
+        if (!story.icebreaker_audio_url || state === "recording" || state === "processing") return;
+        setError(null);
+
+        if (isPlayingIcebreaker && audioPlayerRef.current) {
+            audioPlayerRef.current.pause();
+            setIsPlayingIcebreaker(false);
+            setState("idle");
+            return;
+        }
+
+        if (audioPlayerRef.current) {
+            audioPlayerRef.current.pause();
+        }
+
+        const audio = new Audio(story.icebreaker_audio_url);
+        audioPlayerRef.current = audio;
+        setIsPlayingIcebreaker(true);
+        setState("speaking");
+
+        audio.onended = () => {
+            setIsPlayingIcebreaker(false);
+            const wasFirstPlay = !icebreakerPlayed;
+            setIcebreakerPlayed(true);
+            setState("idle");
+
+            // Seamlessly hand off to SunoNa's opening question after the family voice note
+            if (wasFirstPlay && turns.length <= 1) {
+                handleReplayLatest();
+            }
+        };
+
+        audio.onerror = () => {
+            setIsPlayingIcebreaker(false);
+            setState("idle");
+            setError("Could not play voice note. Please try again.");
+        };
+
+        audio.play().catch(() => {
+            setIsPlayingIcebreaker(false);
+            setState("idle");
+        });
+    }
+
     async function handleReplayLatest() {
         if (!latestAssistantTurn || state === "recording" || state === "processing") return;
         setError(null);
+        setIsPlayingIcebreaker(false);
 
         const cachedAudio = audioCacheRef.current.get(latestAssistantTurn.content);
         if (cachedAudio) {
@@ -136,6 +184,7 @@ export default function ElderVoiceSession({
 
     async function startRecording() {
         setError(null);
+        setIsPlayingIcebreaker(false);
         if (audioPlayerRef.current) {
             audioPlayerRef.current.pause();
         }
@@ -253,7 +302,6 @@ export default function ElderVoiceSession({
         }
     }
 
-
     const statusText =
         state === "recording"
             ? `${labels.listening} (${elapsedSec}s)`
@@ -269,6 +317,32 @@ export default function ElderVoiceSession({
                 <p className="text-xs font-semibold uppercase text-umber">For {story.elder_name}</p>
                 <h1 className="line-clamp-2 font-serif text-lg font-medium leading-snug">{story.prompt_topic}</h1>
             </header>
+
+            {story.icebreaker_audio_url && (
+                <section className="flex shrink-0 items-center justify-between gap-3 rounded-2xl border border-terracotta/40 bg-parchment px-4 py-3">
+                    <div className="min-w-0">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-umber">
+                            Voice note from {senderLabel}
+                        </p>
+                        <p className="truncate text-sm font-medium">
+                            {isPlayingIcebreaker
+                                ? "Playing personal greeting..."
+                                : icebreakerPlayed
+                                    ? "Listen again anytime"
+                                    : "Tap to hear why they asked"}
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={handlePlayIcebreaker}
+                        disabled={state === "recording" || state === "processing"}
+                        className={`btn shrink-0 px-4 text-sm ${isPlayingIcebreaker ? "bg-ink text-white" : "btn-primary"
+                            }`}
+                    >
+                        {isPlayingIcebreaker ? "⏹ Stop" : "▶ Play"}
+                    </button>
+                </section>
+            )}
 
             <section className="card flex min-h-36 flex-1 flex-col items-center gap-3 p-4 text-center">
                 <div tabIndex={0} className="flex min-h-0 w-full flex-1 overflow-y-auto">
@@ -302,15 +376,14 @@ export default function ElderVoiceSession({
                     onClick={handleMicClick}
                     disabled={state === "processing"}
                     aria-label={statusText}
-                    className={`flex h-28 w-28 items-center justify-center rounded-full border-4 border-ivory text-white shadow-album active:scale-95 ${
-                        state === "recording"
+                    className={`flex h-28 w-28 items-center justify-center rounded-full border-4 border-ivory text-white shadow-album active:scale-95 ${state === "recording"
                             ? "ring-pulse bg-terracotta-dark"
                             : state === "processing"
                                 ? "breathe cursor-wait bg-umber"
                                 : state === "speaking"
                                     ? "breathe bg-umber"
                                     : "bg-terracotta hover:bg-terracotta-dark"
-                    }`}
+                        }`}
                 >
                     {state === "recording" ? (
                         <span className="h-9 w-9 rounded-md bg-white" />
