@@ -9,6 +9,7 @@ export async function POST(req: Request) {
             title,
             summary,
             keyMoments,
+            nextCallStarters,
             sourceLanguageCode,
             targetLanguageCode,
         } = body ?? {};
@@ -24,12 +25,14 @@ export async function POST(req: Request) {
         if (
             title !== undefined ||
             summary !== undefined ||
-            Array.isArray(keyMoments)
+            Array.isArray(keyMoments) ||
+            Array.isArray(nextCallStarters)
         ) {
             const hasContent =
                 (typeof title === "string" && title.trim().length > 0) ||
                 (typeof summary === "string" && summary.trim().length > 0) ||
-                (Array.isArray(keyMoments) && keyMoments.length > 0);
+                (Array.isArray(keyMoments) && keyMoments.length > 0) ||
+                (Array.isArray(nextCallStarters) && nextCallStarters.length > 0);
 
             if (!hasContent) {
                 return NextResponse.json(
@@ -38,33 +41,51 @@ export async function POST(req: Request) {
                 );
             }
 
-            const [translatedTitle, translatedSummary, translatedKeyMoments] =
-                await Promise.all([
-                    typeof title === "string" && title.trim()
-                        ? translateWithMayura(title, sourceLanguageCode, targetLanguageCode)
-                        : Promise.resolve(""),
-                    typeof summary === "string" && summary.trim()
-                        ? translateWithMayura(summary, sourceLanguageCode, targetLanguageCode)
-                        : Promise.resolve(""),
-                    Array.isArray(keyMoments) && keyMoments.length > 0
-                        ? Promise.all(
-                              keyMoments.map((moment: unknown) =>
-                                  typeof moment === "string" && moment.trim()
-                                      ? translateWithMayura(
-                                            moment,
-                                            sourceLanguageCode,
-                                            targetLanguageCode
-                                        )
-                                      : Promise.resolve("")
-                              )
+            const [
+                translatedTitle,
+                translatedSummary,
+                translatedKeyMoments,
+                translatedCallStarters,
+            ] = await Promise.all([
+                typeof title === "string" && title.trim()
+                    ? translateWithMayura(title, sourceLanguageCode, targetLanguageCode)
+                    : Promise.resolve(""),
+                typeof summary === "string" && summary.trim()
+                    ? translateWithMayura(summary, sourceLanguageCode, targetLanguageCode)
+                    : Promise.resolve(""),
+                Array.isArray(keyMoments) && keyMoments.length > 0
+                    ? Promise.all(
+                          keyMoments.map((moment: unknown) =>
+                              typeof moment === "string" && moment.trim()
+                                  ? translateWithMayura(
+                                        moment,
+                                        sourceLanguageCode,
+                                        targetLanguageCode
+                                    )
+                                  : Promise.resolve("")
                           )
-                        : Promise.resolve([]),
-                ]);
+                      )
+                    : Promise.resolve([]),
+                Array.isArray(nextCallStarters) && nextCallStarters.length > 0
+                    ? Promise.all(
+                          nextCallStarters.map((starter: unknown) =>
+                              typeof starter === "string" && starter.trim()
+                                  ? translateWithMayura(
+                                        starter,
+                                        sourceLanguageCode,
+                                        targetLanguageCode
+                                    )
+                                  : Promise.resolve("")
+                          )
+                      )
+                    : Promise.resolve([]),
+            ]);
 
             return NextResponse.json({
                 title: translatedTitle,
                 summary: translatedSummary,
                 keyMoments: translatedKeyMoments.filter(Boolean),
+                nextCallStarters: translatedCallStarters.filter(Boolean),
             });
         }
 

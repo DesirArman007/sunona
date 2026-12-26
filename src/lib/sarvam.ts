@@ -209,10 +209,16 @@ export async function summarizeStory({
     promptTopic: string;
     languageCode: string;
     turns: { role: string; content: string }[];
-}): Promise<{ title: string; summary: string; keyMoments: string[] }> {
+}): Promise<{
+    title: string;
+    summary: string;
+    keyMoments: string[];
+    nextCallStarters: string[];
+}> {
     const langName = LANGUAGE_NAMES[languageCode] ?? "Hindi";
+    const addressName = getFamilyAddress(elderName, languageCode);
     const transcript = turns
-        .map((t) => `${t.role === "user" ? elderName : "Interviewer"}: ${t.content}`)
+        .map((t) => `${t.role === "user" ? addressName : "Interviewer"}: ${t.content}`)
         .join("\n");
 
     const res = await fetch("https://api.sarvam.ai/v2/chat/completions", {
@@ -224,16 +230,25 @@ export async function summarizeStory({
         body: JSON.stringify({
             model: "sarvam-105b-conversations",
             temperature: 0.4,
-            max_tokens: 600,
+            max_tokens: 750,
             messages: [
                 {
                     role: "system",
-                    content: `You are a family biographer. Given an interview with ${elderName} about "${promptTopic}" in ${langName}, return ONLY valid JSON with no markdown fences:
+                    content: `You are a warm Indian family biographer. Given an interview with ${addressName} about "${promptTopic}" in ${langName}, return ONLY valid JSON with no markdown fences:
 {
   "title": "A warm, short title in ${langName} (max 8 words)",
-  "summary": "A heartfelt 3-4 sentence narrative retelling of ${elderName}'s story in ${langName}",
-  "keyMoments": ["Short memorable detail 1 in ${langName}", "Short memorable detail 2 in ${langName}"]
-}`,
+  "summary": "A heartfelt 3-4 sentence narrative retelling of ${addressName}'s story in ${langName}",
+  "keyMoments": ["Short memorable detail 1 in ${langName}", "Short memorable detail 2 in ${langName}"],
+  "next_call_starters": [
+    "A warm, hyper-specific follow-up question in ${langName} referencing a concrete detail they actually mentioned (e.g., asking what they bought with their first salary, who was with them, or how that place looks now)",
+    "A second specific follow-up question in ${langName} based on another real detail from the transcript",
+    "A third optional specific follow-up question in ${langName}"
+  ]
+}
+Rules for next_call_starters:
+- Provide 2 or 3 natural, affectionate questions in everyday spoken ${langName} (written in its native script).
+- Address them naturally as "${addressName}" if naming them (never stiff terms like "बहनजी" or "भाईसाहब").
+- Reference ONLY concrete details actually present in the transcript. Do NOT invent details.`,
                 },
                 { role: "user", content: transcript },
             ],
@@ -251,21 +266,147 @@ export async function summarizeStory({
 
     try {
         const parsed = JSON.parse(cleaned);
+        const rawStarters = Array.isArray(parsed.next_call_starters)
+            ? parsed.next_call_starters
+            : Array.isArray(parsed.nextCallStarters)
+                ? parsed.nextCallStarters
+                : [];
         return {
             title: parsed.title || promptTopic,
             summary: parsed.summary || transcript,
             keyMoments: Array.isArray(parsed.keyMoments) ? parsed.keyMoments : [],
+            nextCallStarters: rawStarters
+                .filter((s: unknown): s is string => typeof s === "string" && s.trim().length > 0)
+                .map((s: string) => s.trim())
+                .slice(0, 3),
         };
     } catch {
         return {
             title: promptTopic,
             summary: cleaned || transcript,
             keyMoments: [],
+            nextCallStarters: [],
         };
     }
 }
 
-// 5. Mayura (Sarvam Translate) — Translate story cards across Indian languages & English
+export async function generateNextCallStarters({
+    elderName,
+    promptTopic,
+    languageCode,
+    contextText,
+}: {
+    elderName: string;
+    promptTopic: string;
+    languageCode: string;
+    contextText: string;
+}): Promise<string[]> {
+    const langName = LANGUAGE_NAMES[languageCode] ?? "Hindi";
+    const addressName = getFamilyAddress(elderName, languageCode);
+
+    const res = await fetch("https://api.sarvam.ai/v2/chat/completions", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "api-subscription-key": SARVAM_API_KEY,
+        },
+        body: JSON.stringify({
+            model: "sarvam-105b-conversations",
+            temperature: 0.4,
+            max_tokens: 350,
+            messages: [
+                {
+                    role: "system",
+                    content: `You are helping a family member prepare for their next real phone call with ${addressName} after hearing their story about "${promptTopic}".
+Return ONLY valid JSON with no markdown fences:
+{
+  "next_call_starters": [
+    "Warm, hyper-specific follow-up question 1 in ${langName}",
+    "Warm, hyper-specific follow-up question 2 in ${langName}",
+    "Warm, hyper-specific follow-up question 3 in ${langName}"
+  ]
+}
+Rules:
+- Provide 2 or 3 natural questions in everyday spoken ${langName} using its native script.
+- Address them naturally as "${addressName}" if naming them (never stiff terms like "बहनजी" or "भाईसाहब").
+- Reference ONLY concrete details actually present in the story below. Do NOT invent details.`,
+                },
+                { role: "user", content: contextText },
+            ],
+        }),
+    });
+
+    if (!res.ok) {
+        const err = await res.text();
+        throw new Error(`Sarvam 105B call starters failed (${res.status}): ${err}`);
+    }
+
+    const data = await res.json();
+    const raw = data.choices?.[0]?.message?.content?.trim() ?? "";
+    const cleaned = raw.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
+
+    try {
+        const parsed = JSON.parse(cleaned);
+        const list = Array.isArray(parsed.next_call_starters)
+            ? parsed.next_call_starters
+            : [];
+        return list
+            .filter((s: unknown): s is string => typeof s === "string" && s.trim().length > 0)
+            .map((s: string) => s.trim())
+            .slice(0, 3);
+    } catch {
+        return [];
+    }
+}
+
+// 5. Mayura (Sarvam Translate) — Translate story cards across Indian languages, English & Hinglish
+export async function translateToHinglish(
+    text: string | undefined | null,
+    sourceLanguageCode: string
+): Promise<string> {
+    if (!text || !text.trim()) {
+        return text ?? "";
+    }
+
+    // If source is another regional language (not Hindi or English), translate to Hindi via Mayura first
+    const hindiText =
+        sourceLanguageCode !== "hi-IN" && sourceLanguageCode !== "en-IN"
+            ? await translateWithMayura(text, sourceLanguageCode, "hi-IN")
+            : text;
+
+    const res = await fetch("https://api.sarvam.ai/v2/chat/completions", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "api-subscription-key": SARVAM_API_KEY,
+        },
+        body: JSON.stringify({
+            model: "sarvam-105b-conversations",
+            temperature: 0.2,
+            max_tokens: 500,
+            messages: [
+                {
+                    role: "system",
+                    content: `Convert the user's text into natural, everyday Romanized Hinglish (Hindi written in clean Latin/English script, easy for Indians to read on WhatsApp).
+Example: "भैया ने अपने करियर की शुरुआत लिंक्डइन से की।" -> "Bhaiya ne apne career ki shuruat LinkedIn se ki."
+Keep names, numbers, and common English words spelled naturally in English.
+Do NOT translate into pure English. Preserve the exact meaning.
+Return ONLY the converted Hinglish text with no quotes, labels, or extra commentary.`,
+                },
+                { role: "user", content: hindiText.slice(0, 1200) },
+            ],
+        }),
+    });
+
+    if (!res.ok) {
+        const err = await res.text();
+        throw new Error(`Hinglish conversion failed (${res.status}): ${err}`);
+    }
+
+    const data = await res.json();
+    return data.choices?.[0]?.message?.content?.trim() || hindiText;
+}
+
 export async function translateWithMayura(
     text: string | undefined | null,
     sourceLanguageCode: string,
@@ -273,6 +414,10 @@ export async function translateWithMayura(
 ): Promise<string> {
     if (!text || !text.trim() || sourceLanguageCode === targetLanguageCode) {
         return text ?? "";
+    }
+
+    if (targetLanguageCode === "hinglish") {
+        return translateToHinglish(text, sourceLanguageCode);
     }
 
     const res = await fetch("https://api.sarvam.ai/translate", {

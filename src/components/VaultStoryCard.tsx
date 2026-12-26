@@ -2,8 +2,9 @@
 
 import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { buildFollowUpWhatsAppUrl } from "@/lib/whatsapp";
+import { buildFollowUpWhatsAppUrl, buildStarterWhatsAppUrl } from "@/lib/whatsapp";
 import { downloadMemoryPostcard } from "@/lib/generatePostcard";
+import { downloadCallInviteIcs } from "@/lib/generateCalendarInvite";
 
 type SummaryJson = {
     title: string;
@@ -11,6 +12,8 @@ type SummaryJson = {
     keyMoments?: string[];
     englishTitle?: string;
     englishSummary?: string;
+    nextCallStarters?: string[];
+    englishNextCallStarters?: string[];
     followUpQuestion?: string;
     followUpPrompt?: string;
 };
@@ -33,11 +36,13 @@ type VaultStory = {
     language_code: string;
     created_at: string;
     summary_json: SummaryJson | null;
+    next_call_starters?: string[] | null;
     story_turns?: StoryTurn[];
 };
 
 const LANGUAGES = [
     { code: "en-IN", label: "English" },
+    { code: "hinglish", label: "Hinglish (Roman Hindi)" },
     { code: "hi-IN", label: "Hindi (हिन्दी)" },
     { code: "bn-IN", label: "Bengali (বাংলা)" },
     { code: "ta-IN", label: "Tamil (தமிழ்)" },
@@ -61,11 +66,24 @@ export default function VaultStoryCard({
     const originalTitle = summary?.title || story.prompt_topic;
     const originalSummary = summary?.summary || "";
     const originalKeyMoments = summary?.keyMoments ?? [];
+    const initialCallStarters =
+        Array.isArray(story.next_call_starters) && story.next_call_starters.length > 0
+            ? story.next_call_starters
+            : Array.isArray(summary?.nextCallStarters)
+                ? summary.nextCallStarters
+                : [];
 
+    const [originalCallStarters, setOriginalCallStarters] =
+        useState<string[]>(initialCallStarters);
     const [selectedLang, setSelectedLang] = useState<string>(story.language_code);
     const [displayTitle, setDisplayTitle] = useState<string>(originalTitle);
     const [displaySummary, setDisplaySummary] = useState<string>(originalSummary);
     const [displayKeyMoments, setDisplayKeyMoments] = useState<string[]>(originalKeyMoments);
+    const [displayCallStarters, setDisplayCallStarters] =
+        useState<string[]>(initialCallStarters);
+    const [copiedStarterIdx, setCopiedStarterIdx] = useState<number | null>(null);
+    const [isGeneratingStarters, setIsGeneratingStarters] = useState(false);
+    const [startersError, setStartersError] = useState<string | null>(null);
     const [isTranslating, setIsTranslating] = useState(false);
     const [translationError, setTranslationError] = useState<string | null>(null);
     const [audioError, setAudioError] = useState<string | null>(null);
@@ -103,10 +121,23 @@ export default function VaultStoryCard({
         Boolean(summary?.englishSummary) &&
         summary?.englishSummary?.trim() !== originalSummary.trim();
 
+    const preseededEnglishStarters =
+        Array.isArray(summary?.englishNextCallStarters) &&
+        summary.englishNextCallStarters.length > 0
+            ? summary.englishNextCallStarters
+            : [];
+
     const translationCacheRef = useRef(
         new Map<
             string,
-            { title: string; summary: string; keyMoments: string[]; hasTranslatedMoments: boolean }
+            {
+                title: string;
+                summary: string;
+                keyMoments: string[];
+                nextCallStarters: string[];
+                hasTranslatedMoments: boolean;
+                hasTranslatedStarters: boolean;
+            }
         >([
             [
                 story.language_code,
@@ -114,7 +145,9 @@ export default function VaultStoryCard({
                     title: originalTitle,
                     summary: originalSummary,
                     keyMoments: originalKeyMoments,
+                    nextCallStarters: originalCallStarters,
                     hasTranslatedMoments: true,
+                    hasTranslatedStarters: true,
                 },
             ],
             ...(hasDistinctEnglishCache
@@ -125,7 +158,11 @@ export default function VaultStoryCard({
                             title: summary?.englishTitle || originalTitle,
                             summary: summary?.englishSummary || "",
                             keyMoments: originalKeyMoments,
+                            nextCallStarters: preseededEnglishStarters,
                             hasTranslatedMoments: originalKeyMoments.length === 0,
+                            hasTranslatedStarters:
+                                originalCallStarters.length === 0 ||
+                                preseededEnglishStarters.length > 0,
                         },
                     ] as const,
                 ]
@@ -224,6 +261,106 @@ export default function VaultStoryCard({
         }
     }
 
+    async function handleCopyStarter(starter: string, idx: number) {
+        try {
+            await navigator.clipboard.writeText(starter);
+            setCopiedStarterIdx(idx);
+            setTimeout(() => {
+                setCopiedStarterIdx((current) => (current === idx ? null : current));
+            }, 1800);
+        } catch {
+            // ignore clipboard failures
+        }
+    }
+
+    function handleScheduleCall() {
+        const url = `${window.location.origin}/vault/${story.slug}`;
+        downloadCallInviteIcs({
+            slug: story.slug,
+            elderName: story.elder_name,
+            storyTitle: displayTitle || story.prompt_topic,
+            starters: displayCallStarters,
+            shareUrl: url,
+        });
+    }
+
+    async function handleGenerateCallStarters() {
+        if (isGeneratingStarters) return;
+        setIsGeneratingStarters(true);
+        setStartersError(null);
+        try {
+            const res = await fetch(`/api/stories/${story.slug}/call-starters`, {
+                method: "POST",
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                throw new Error(data?.error || "Could not generate call starters");
+            }
+
+            const nativeStarters: string[] = Array.isArray(data.nextCallStarters)
+                ? data.nextCallStarters
+                : [];
+            const englishStarters: string[] = Array.isArray(data.englishNextCallStarters)
+                ? data.englishNextCallStarters
+                : [];
+
+            setOriginalCallStarters(nativeStarters);
+
+            const nativeCache = translationCacheRef.current.get(story.language_code);
+            if (nativeCache) {
+                translationCacheRef.current.set(story.language_code, {
+                    ...nativeCache,
+                    nextCallStarters: nativeStarters,
+                    hasTranslatedStarters: true,
+                });
+            }
+
+            const enCache = translationCacheRef.current.get("en-IN");
+            if (enCache && englishStarters.length > 0) {
+                translationCacheRef.current.set("en-IN", {
+                    ...enCache,
+                    nextCallStarters: englishStarters,
+                    hasTranslatedStarters: true,
+                });
+            }
+
+            if (selectedLang === story.language_code) {
+                setDisplayCallStarters(nativeStarters);
+            } else if (selectedLang === "en-IN" && englishStarters.length > 0) {
+                setDisplayCallStarters(englishStarters);
+            } else if (nativeStarters.length > 0) {
+                const translateRes = await fetch("/api/translate", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        nextCallStarters: nativeStarters,
+                        sourceLanguageCode: story.language_code,
+                        targetLanguageCode: selectedLang,
+                    }),
+                });
+                const translateData = await translateRes.json();
+                if (translateRes.ok && Array.isArray(translateData.nextCallStarters)) {
+                    setDisplayCallStarters(translateData.nextCallStarters);
+                    const curCache = translationCacheRef.current.get(selectedLang);
+                    if (curCache) {
+                        translationCacheRef.current.set(selectedLang, {
+                            ...curCache,
+                            nextCallStarters: translateData.nextCallStarters,
+                            hasTranslatedStarters: true,
+                        });
+                    }
+                } else {
+                    setDisplayCallStarters(nativeStarters);
+                }
+            }
+        } catch (err: any) {
+            console.error("Generate call starters failed:", err);
+            setStartersError(err?.message || "Could not generate call starters.");
+        } finally {
+            setIsGeneratingStarters(false);
+        }
+    }
+
     async function handleDelete() {
         if (!confirm(`Delete this memory from ${story.elder_name}?`)) return;
         stopAllAudio();
@@ -255,9 +392,14 @@ export default function VaultStoryCard({
             setDisplayTitle(cached.title);
             setDisplaySummary(cached.summary);
             setDisplayKeyMoments(cached.keyMoments);
+            setDisplayCallStarters(cached.nextCallStarters);
 
-            // If title & summary were pre-seeded without translated keyMoments, fetch only keyMoments
-            if (cached.hasTranslatedMoments || originalKeyMoments.length === 0) {
+            const needsMoments =
+                !cached.hasTranslatedMoments && originalKeyMoments.length > 0;
+            const needsStarters =
+                !cached.hasTranslatedStarters && originalCallStarters.length > 0;
+
+            if (!needsMoments && !needsStarters) {
                 setIsTranslating(false);
                 return;
             }
@@ -267,7 +409,8 @@ export default function VaultStoryCard({
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
-                        keyMoments: originalKeyMoments,
+                        ...(needsMoments ? { keyMoments: originalKeyMoments } : {}),
+                        ...(needsStarters ? { nextCallStarters: originalCallStarters } : {}),
                         sourceLanguageCode: story.language_code,
                         targetLanguageCode: targetLang,
                     }),
@@ -275,21 +418,29 @@ export default function VaultStoryCard({
                 const data = await res.json();
                 if (requestId !== translationRequestRef.current) return;
                 if (!res.ok) {
-                    throw new Error(data?.error || "Could not translate key moments");
+                    throw new Error(data?.error || "Could not translate extra details");
                 }
-                const translatedMoments = Array.isArray(data.keyMoments)
-                    ? data.keyMoments
-                    : originalKeyMoments;
+                const translatedMoments =
+                    needsMoments && Array.isArray(data.keyMoments)
+                        ? data.keyMoments
+                        : cached.keyMoments;
+                const translatedStarters =
+                    needsStarters && Array.isArray(data.nextCallStarters)
+                        ? data.nextCallStarters
+                        : cached.nextCallStarters;
                 translationCacheRef.current.set(targetLang, {
                     ...cached,
                     keyMoments: translatedMoments,
+                    nextCallStarters: translatedStarters,
                     hasTranslatedMoments: true,
+                    hasTranslatedStarters: true,
                 });
                 setDisplayKeyMoments(translatedMoments);
+                setDisplayCallStarters(translatedStarters);
             } catch (err) {
                 if (requestId !== translationRequestRef.current) return;
-                console.error("Key moments translation failed:", err);
-                setTranslationError("Could not translate key moments right now.");
+                console.error("Extra details translation failed:", err);
+                setTranslationError("Could not translate all story details right now.");
             }
             return;
         }
@@ -305,6 +456,7 @@ export default function VaultStoryCard({
                     title: originalTitle,
                     summary: originalSummary,
                     keyMoments: originalKeyMoments,
+                    nextCallStarters: originalCallStarters,
                     sourceLanguageCode: story.language_code,
                     targetLanguageCode: targetLang,
                 }),
@@ -322,6 +474,9 @@ export default function VaultStoryCard({
             const newKeyMoments = Array.isArray(data.keyMoments)
                 ? data.keyMoments
                 : originalKeyMoments;
+            const newCallStarters = Array.isArray(data.nextCallStarters)
+                ? data.nextCallStarters
+                : originalCallStarters;
 
             if (!newSummary && originalSummary) {
                 throw new Error("Empty translation returned");
@@ -331,11 +486,14 @@ export default function VaultStoryCard({
                 title: newTitle,
                 summary: newSummary,
                 keyMoments: newKeyMoments,
+                nextCallStarters: newCallStarters,
                 hasTranslatedMoments: true,
+                hasTranslatedStarters: true,
             });
             setDisplayTitle(newTitle);
             setDisplaySummary(newSummary);
             setDisplayKeyMoments(newKeyMoments);
+            setDisplayCallStarters(newCallStarters);
         } catch (err: any) {
             if (requestId !== translationRequestRef.current) return;
             console.error("Translation failed:", err);
@@ -349,6 +507,7 @@ export default function VaultStoryCard({
             setDisplayTitle(originalTitle);
             setDisplaySummary(originalSummary);
             setDisplayKeyMoments(originalKeyMoments);
+            setDisplayCallStarters(originalCallStarters);
         } finally {
             if (requestId === translationRequestRef.current) {
                 setIsTranslating(false);
@@ -368,12 +527,42 @@ export default function VaultStoryCard({
         setAudioError(null);
         setIsSpeaking(true);
         try {
+            let textToSpeak = displaySummary;
+            let speakLang = selectedLang;
+
+            // For Hinglish, speak Devanagari Hindi via Bulbul so pronunciation stays natural
+            if (selectedLang === "hinglish") {
+                speakLang = "hi-IN";
+                if (story.language_code === "hi-IN") {
+                    textToSpeak = originalSummary;
+                } else {
+                    const cachedHindi = translationCacheRef.current.get("hi-IN");
+                    if (cachedHindi?.summary) {
+                        textToSpeak = cachedHindi.summary;
+                    } else {
+                        const hiRes = await fetch("/api/translate", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                                text: originalSummary,
+                                sourceLanguageCode: story.language_code,
+                                targetLanguageCode: "hi-IN",
+                            }),
+                        });
+                        const hiData = await hiRes.json();
+                        if (hiRes.ok && hiData?.translatedText) {
+                            textToSpeak = hiData.translatedText;
+                        }
+                    }
+                }
+            }
+
             const res = await fetch("/api/speak", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    text: displaySummary,
-                    languageCode: selectedLang,
+                    text: textToSpeak,
+                    languageCode: speakLang,
                 }),
             });
 
@@ -485,7 +674,10 @@ export default function VaultStoryCard({
                 </p>
             )}
 
-            <p lang={selectedLang} className="break-words font-serif text-[18px] leading-[1.8]">
+            <p
+                lang={selectedLang === "hinglish" ? "hi-Latn" : selectedLang}
+                className="break-words font-serif text-[18px] leading-[1.8]"
+            >
                 {isTranslating ? "Translating memory..." : displaySummary}
             </p>
 
@@ -501,6 +693,76 @@ export default function VaultStoryCard({
                     </ul>
                 </div>
             )}
+
+            {displayCallStarters.length > 0 ? (
+                <section className="space-y-3 rounded-2xl border border-terracotta/25 bg-parchment p-4 sm:p-5">
+                    <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-terracotta">
+                            For Your Next Real Call
+                        </h3>
+                        <span className="text-[11px] text-umber">Tap to copy or send</span>
+                    </div>
+                    <ul className="space-y-2">
+                        {displayCallStarters.map((starter, idx) => {
+                            const isCopied = copiedStarterIdx === idx;
+                            const starterWaUrl = buildStarterWhatsAppUrl({
+                                elderName: story.elder_name,
+                                starter,
+                                shareUrl,
+                            });
+                            return (
+                                <li
+                                    key={idx}
+                                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-linen bg-ivory px-3.5 py-2.5 sm:flex-nowrap"
+                                >
+                                    <button
+                                        type="button"
+                                        onClick={() => handleCopyStarter(starter, idx)}
+                                        lang={selectedLang === "hinglish" ? "hi-Latn" : selectedLang}
+                                        className="min-w-0 flex-1 text-left text-sm leading-relaxed text-ink transition hover:text-terracotta"
+                                        title="Click to copy question"
+                                    >
+                                        {isCopied ? (
+                                            <span className="font-semibold text-emerald-deep">
+                                                ✓ Copied!
+                                            </span>
+                                        ) : (
+                                            starter
+                                        )}
+                                    </button>
+                                    <a
+                                        href={starterWaUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="shrink-0 rounded-full border border-linen bg-parchment px-3 py-1 text-[11px] font-semibold text-emerald-700 transition hover:border-emerald-700 hover:bg-emerald-50"
+                                    >
+                                        WhatsApp →
+                                    </a>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </section>
+            ) : canDelete ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed border-linen bg-parchment/60 px-4 py-3">
+                    <div>
+                        <p className="text-xs font-semibold text-umber">
+                            For Your Next Real Call
+                        </p>
+                        {startersError && (
+                            <p className="mt-0.5 text-xs text-red-700">{startersError}</p>
+                        )}
+                    </div>
+                    <button
+                        type="button"
+                        onClick={handleGenerateCallStarters}
+                        disabled={isGeneratingStarters}
+                        className="rounded-full border border-linen bg-ivory px-3.5 py-1.5 text-xs font-semibold text-ink transition hover:border-terracotta hover:bg-parchment disabled:cursor-wait disabled:opacity-70"
+                    >
+                        {isGeneratingStarters ? "Generating..." : "Generate Call Starters"}
+                    </button>
+                </div>
+            ) : null}
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-linen pt-4">
                 {sortedTurns.length > 0 && (
@@ -524,6 +786,14 @@ export default function VaultStoryCard({
                         className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-linen bg-ivory px-4 py-2 text-xs font-semibold text-ink shadow-sm transition hover:border-terracotta hover:bg-parchment disabled:cursor-wait disabled:opacity-70"
                     >
                         Download Postcard
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={handleScheduleCall}
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-linen bg-ivory px-4 py-2 text-xs font-semibold text-ink shadow-sm transition hover:border-terracotta hover:bg-parchment"
+                    >
+                        Schedule Call
                     </button>
 
                     <a

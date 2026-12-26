@@ -40,32 +40,57 @@ export async function POST(
             turns,
         });
 
-        // 2. Translate title & summary into English in parallel with Mayura
-        const [englishTitle, englishSummary] = await Promise.all([
+        // 2. Translate title, summary, and next call starters into English in parallel with Mayura
+        const [englishTitle, englishSummary, englishNextCallStarters] = await Promise.all([
             translateWithMayura(nativeCard.title, story.language_code, "en-IN"),
             translateWithMayura(nativeCard.summary, story.language_code, "en-IN"),
+            Promise.all(
+                nativeCard.nextCallStarters.map((starter) =>
+                    translateWithMayura(starter, story.language_code, "en-IN")
+                )
+            ),
         ]);
 
         const summaryJson = {
             ...nativeCard,
             englishTitle,
             englishSummary,
+            englishNextCallStarters,
         };
 
         // 3. Save to Supabase and mark story as completed
-        const { error: updateErr } = await supabaseAdmin
+        let { error: updateErr } = await supabaseAdmin
             .from("stories")
             .update({
                 status: "completed",
                 summary_json: summaryJson,
+                next_call_starters: nativeCard.nextCallStarters,
             })
             .eq("id", story.id);
+
+        // Graceful fallback if the optional `next_call_starters` column hasn't been added yet
+        if (updateErr && /next_call_starters/i.test(updateErr.message)) {
+            console.warn(
+                "stories.next_call_starters column missing; storing starters inside summary_json instead."
+            );
+            const fallbackResult = await supabaseAdmin
+                .from("stories")
+                .update({
+                    status: "completed",
+                    summary_json: summaryJson,
+                })
+                .eq("id", story.id);
+            updateErr = fallbackResult.error;
+        }
 
         if (updateErr) {
             throw new Error(updateErr.message);
         }
 
-        return NextResponse.json({ summary: summaryJson });
+        return NextResponse.json({
+            summary: summaryJson,
+            nextCallStarters: nativeCard.nextCallStarters,
+        });
     } catch (err: any) {
         console.error("POST /api/stories/[slug]/archive error:", err);
         return NextResponse.json({ error: err.message }, { status: 500 });

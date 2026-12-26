@@ -11,6 +11,8 @@ type SummaryJson = {
     keyMoments?: string[];
     englishTitle?: string;
     englishSummary?: string;
+    nextCallStarters?: string[];
+    englishNextCallStarters?: string[];
     followUpQuestion?: string;
     followUpPrompt?: string;
 };
@@ -34,6 +36,7 @@ export type VaultStoryRecord = {
     status: string;
     created_at: string;
     summary_json: SummaryJson | null;
+    next_call_starters?: string[] | null;
     story_turns?: StoryTurn[];
 };
 

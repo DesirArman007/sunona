@@ -68,3 +68,18 @@ export function buildFollowUpWhatsAppUrl({
 
     return `https://wa.me/?text=${encodeURIComponent(message)}`;
 }
+
+export function buildStarterWhatsAppUrl({
+    elderName,
+    starter,
+    shareUrl,
+}: {
+    elderName: string;
+    starter: string;
+    shareUrl?: string;
+}): string {
+    const greetingName = getFollowUpGreetingName(elderName);
+    const body = `Hi ${greetingName}, I'd love to catch up soon and ask you: ${starter}`;
+    const message = shareUrl ? `${body}\n\nListen here: ${shareUrl}` : body;
+    return `https://wa.me/?text=${encodeURIComponent(message)}`;
+}
