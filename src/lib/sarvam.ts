@@ -1,3 +1,5 @@
+import { sanitizeArtifact, type HeirloomArtifact } from "@/lib/artifact";
+
 const SARVAM_API_KEY = process.env.SARVAM_API_KEY!;
 
 const LANGUAGE_NAMES: Record<string, string> = {
@@ -95,6 +97,7 @@ export async function generateInterviewerReply({
     history,
     sessionId,
     isOpening = false,
+    parentContext,
 }: {
     elderName: string;
     promptTopic: string;
@@ -102,6 +105,11 @@ export async function generateInterviewerReply({
     history: { role: "user" | "assistant"; content: string }[];
     sessionId?: string;
     isOpening?: boolean;
+    parentContext?: {
+        elderName: string;
+        title: string;
+        summary: string;
+    };
 }): Promise<string> {
     const langName = LANGUAGE_NAMES[languageCode] ?? "Hindi";
     const addressName = getFamilyAddress(elderName, languageCode);
@@ -121,12 +129,26 @@ Never use bullet points, markdown, or emojis.`;
             ? `\nExample of the natural tone: "दीदी, बचपन की वो कौन सी मज़ेदार बात है जो आज भी याद आते ही हंसी आ जाती है?"`
             : "";
 
-    const systemPrompt = isOpening
-        ? `You are SunoNa, helping a family record a memory with ${addressName} about: "${promptTopic}".
+    const parentAddressName = parentContext
+        ? getFamilyAddress(parentContext.elderName, languageCode)
+        : "";
+
+    const systemPrompt = isOpening && parentContext
+        ? `You are SunoNa, helping a family add another perspective to an existing family memory.
+${parentAddressName} already shared their side of the story "${parentContext.title}".
+Here is what ${parentAddressName} shared:
+"${parentContext.summary}"
+
+Now you are asking ${addressName} for THEIR side of this same story.
+${languageRules}
+Warmly greet ${addressName}, briefly reference what ${parentAddressName} shared in one short phrase, and ask ${addressName} to share their own memory or perspective (2 short, natural sentences max).
+Do NOT invent details beyond what ${parentAddressName} actually shared above.`
+        : isOpening
+            ? `You are SunoNa, helping a family record a memory with ${addressName} about: "${promptTopic}".
 ${languageRules}
 ONLY warmly greet ${addressName} and ask about the given topic as a short, open-ended question (1–2 natural sentences max).
 Do NOT invent, assume, or mention any specific past events, anecdotes, or fake memories. Simply ask them to share their own memory.${openingExample}`
-        : `You are SunoNa, helping a family record a memory with ${addressName} about: "${promptTopic}".
+            : `You are SunoNa, helping a family record a memory with ${addressName} about: "${promptTopic}".
 ${languageRules}
 Keep your reply to 1–2 short, warm sentences: briefly acknowledge a specific detail they actually shared, then ask one gentle follow-up question.`;
 
@@ -214,6 +236,7 @@ export async function summarizeStory({
     summary: string;
     keyMoments: string[];
     nextCallStarters: string[];
+    artifact: HeirloomArtifact | null;
 }> {
     const langName = LANGUAGE_NAMES[languageCode] ?? "Hindi";
     const addressName = getFamilyAddress(elderName, languageCode);
@@ -229,8 +252,8 @@ export async function summarizeStory({
         },
         body: JSON.stringify({
             model: "sarvam-105b-conversations",
-            temperature: 0.4,
-            max_tokens: 750,
+            temperature: 0.35,
+            max_tokens: 1100,
             messages: [
                 {
                     role: "system",
@@ -240,15 +263,26 @@ export async function summarizeStory({
   "summary": "A heartfelt 3-4 sentence narrative retelling of ${addressName}'s story in ${langName}",
   "keyMoments": ["Short memorable detail 1 in ${langName}", "Short memorable detail 2 in ${langName}"],
   "next_call_starters": [
-    "A warm, hyper-specific follow-up question in ${langName} referencing a concrete detail they actually mentioned (e.g., asking what they bought with their first salary, who was with them, or how that place looks now)",
+    "A warm, hyper-specific follow-up question in ${langName} referencing a concrete detail they actually mentioned",
     "A second specific follow-up question in ${langName} based on another real detail from the transcript",
     "A third optional specific follow-up question in ${langName}"
-  ]
+  ],
+  "artifact": null
 }
 Rules for next_call_starters:
 - Provide 2 or 3 natural, affectionate questions in everyday spoken ${langName} (written in its native script).
 - Address them naturally as "${addressName}" if naming them (never stiff terms like "बहनजी" or "भाईसाहब").
-- Reference ONLY concrete details actually present in the transcript. Do NOT invent details.`,
+- Reference ONLY concrete details actually present in the transcript. Do NOT invent details.
+
+Rules for "artifact" (auto-detect the best heirloom card format, grounded STRICTLY in concrete details from the transcript, written in ${langName} native script):
+- If the story involves cooking or food, return:
+  { "type": "recipe", "title": "...", "ingredients": ["..."], "steps": ["..."] }
+- If the story involves a career, migration, childhood-to-adult journey, or sequence of events, return:
+  { "type": "timeline", "title": "...", "events": [{ "label": "Short stage/time/milestone", "detail": "Concrete detail" }] }
+- If the story is primarily advice, values, or life lessons, return:
+  { "type": "wisdom", "title": "...", "quote": "Memorable line paraphrased closely from what they said", "lessons": ["..."] }
+- Otherwise return null.
+Never invent details not present in the transcript.`,
                 },
                 { role: "user", content: transcript },
             ],
@@ -279,6 +313,7 @@ Rules for next_call_starters:
                 .filter((s: unknown): s is string => typeof s === "string" && s.trim().length > 0)
                 .map((s: string) => s.trim())
                 .slice(0, 3),
+            artifact: sanitizeArtifact(parsed.artifact),
         };
     } catch {
         return {
@@ -286,8 +321,123 @@ Rules for next_call_starters:
             summary: cleaned || transcript,
             keyMoments: [],
             nextCallStarters: [],
+            artifact: null,
         };
     }
+}
+
+export async function generateArtifact({
+    elderName,
+    promptTopic,
+    languageCode,
+    contextText,
+}: {
+    elderName: string;
+    promptTopic: string;
+    languageCode: string;
+    contextText: string;
+}): Promise<HeirloomArtifact | null> {
+    const langName = LANGUAGE_NAMES[languageCode] ?? "Hindi";
+    const addressName = getFamilyAddress(elderName, languageCode);
+
+    const res = await fetch("https://api.sarvam.ai/v2/chat/completions", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "api-subscription-key": SARVAM_API_KEY,
+        },
+        body: JSON.stringify({
+            model: "sarvam-105b-conversations",
+            temperature: 0.3,
+            max_tokens: 700,
+            messages: [
+                {
+                    role: "system",
+                    content: `You are extracting a structured heirloom keepsake card from a family story told by ${addressName} about "${promptTopic}" in ${langName}.
+Return ONLY valid JSON with no markdown fences, matching one of these shapes (or literal null if none fits):
+- Cooking or food story:
+  { "type": "recipe", "title": "Short title in ${langName}", "ingredients": ["..."], "steps": ["..."] }
+- Career, migration, journey, or sequence of events:
+  { "type": "timeline", "title": "Short title in ${langName}", "events": [{ "label": "Short stage/time/milestone in ${langName}", "detail": "Concrete detail in ${langName}" }] }
+- Advice, values, or life lessons:
+  { "type": "wisdom", "title": "Short title in ${langName}", "quote": "Memorable line in ${langName}", "lessons": ["..."] }
+- Otherwise: null
+
+Rules:
+- Write ALL text in ${langName} using its native script.
+- Ground EVERY item strictly in concrete details present in the story below. Do NOT invent details.`,
+                },
+                { role: "user", content: contextText },
+            ],
+        }),
+    });
+
+    if (!res.ok) {
+        const err = await res.text();
+        throw new Error(`Sarvam 105B artifact failed (${res.status}): ${err}`);
+    }
+
+    const data = await res.json();
+    const raw = data.choices?.[0]?.message?.content?.trim() ?? "";
+    const cleaned = raw.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
+
+    if (!cleaned || cleaned === "null") return null;
+
+    try {
+        return sanitizeArtifact(JSON.parse(cleaned));
+    } catch {
+        return null;
+    }
+}
+
+export async function translateArtifact(
+    artifact: HeirloomArtifact,
+    sourceLanguageCode: string,
+    targetLanguageCode: string
+): Promise<HeirloomArtifact> {
+    if (artifact.type === "recipe") {
+        const [title, ingredients, steps] = await Promise.all([
+            translateWithMayura(artifact.title, sourceLanguageCode, targetLanguageCode),
+            Promise.all(
+                artifact.ingredients.map((item) =>
+                    translateWithMayura(item, sourceLanguageCode, targetLanguageCode)
+                )
+            ),
+            Promise.all(
+                artifact.steps.map((step) =>
+                    translateWithMayura(step, sourceLanguageCode, targetLanguageCode)
+                )
+            ),
+        ]);
+        return { type: "recipe", title, ingredients, steps };
+    }
+
+    if (artifact.type === "timeline") {
+        const [title, events] = await Promise.all([
+            translateWithMayura(artifact.title, sourceLanguageCode, targetLanguageCode),
+            Promise.all(
+                artifact.events.map(async (ev) => {
+                    const [label, detail] = await Promise.all([
+                        translateWithMayura(ev.label, sourceLanguageCode, targetLanguageCode),
+                        translateWithMayura(ev.detail, sourceLanguageCode, targetLanguageCode),
+                    ]);
+                    return { label, detail };
+                })
+            ),
+        ]);
+        return { type: "timeline", title, events };
+    }
+
+    const [title, quote, lessons] = await Promise.all([
+        translateWithMayura(artifact.title, sourceLanguageCode, targetLanguageCode),
+        translateWithMayura(artifact.quote, sourceLanguageCode, targetLanguageCode),
+        Promise.all(
+            artifact.lessons.map((lesson) =>
+                translateWithMayura(lesson, sourceLanguageCode, targetLanguageCode)
+            )
+        ),
+    ]);
+    return { type: "wisdom", title, quote, lessons };
 }
 
 export async function generateNextCallStarters({

@@ -8,6 +8,9 @@ import { downloadCallInviteIcs } from "@/lib/generateCalendarInvite";
 import CallCompanionModal, {
     type CallLogRecord,
 } from "@/components/CallCompanionModal";
+import HeirloomArtifactCard from "@/components/HeirloomArtifactCard";
+import PassTheMicModal from "@/components/PassTheMicModal";
+import { sanitizeArtifact, type HeirloomArtifact } from "@/lib/artifact";
 
 type SummaryJson = {
     title: string;
@@ -17,6 +20,8 @@ type SummaryJson = {
     englishSummary?: string;
     nextCallStarters?: string[];
     englishNextCallStarters?: string[];
+    artifact?: HeirloomArtifact | null;
+    englishArtifact?: HeirloomArtifact | null;
     followUpQuestion?: string;
     followUpPrompt?: string;
 };
@@ -40,6 +45,7 @@ type VaultStory = {
     created_at: string;
     summary_json: SummaryJson | null;
     next_call_starters?: string[] | null;
+    parent_story_id?: string | null;
     story_turns?: StoryTurn[];
 };
 
@@ -58,14 +64,111 @@ const LANGUAGES = [
     { code: "od-IN", label: "Odia (ଓଡ଼ିଆ)" },
 ];
 
+function getPerspectiveDisplayName(rawName: string): string {
+    const lower = rawName.trim().toLowerCase();
+    if (lower === "brother") return "Bhaiya";
+    if (lower === "sister") return "Didi";
+    if (lower === "mom" || lower === "mother") return "Mummy";
+    if (lower === "dad" || lower === "father") return "Papa";
+    return rawName.trim() || "Family";
+}
+
 export default function VaultStoryCard({
+    story,
+    perspectives = [],
+    canDelete = true,
+    onCallLogged,
+    onPerspectiveCreated,
+}: {
+    story: VaultStory;
+    perspectives?: VaultStory[];
+    canDelete?: boolean;
+    onCallLogged?: (callLog: CallLogRecord) => void;
+    onPerspectiveCreated?: (newStory: VaultStory) => void;
+}) {
+    const allPerspectives = [story, ...perspectives];
+    const [activeStoryId, setActiveStoryId] = useState<string>(story.id);
+    const [isPassMicOpen, setIsPassMicOpen] = useState(false);
+
+    const activeStory =
+        allPerspectives.find((p) => p.id === activeStoryId) ?? story;
+
+    const perspectiveTabs =
+        perspectives.length > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-linen pb-4">
+                <div
+                    className="flex flex-wrap items-center gap-1.5"
+                    role="tablist"
+                    aria-label="Story perspectives"
+                >
+                    {allPerspectives.map((p) => {
+                        const isActive = p.id === activeStory.id;
+                        const label = `${getPerspectiveDisplayName(p.elder_name)}'s Side`;
+                        return (
+                            <button
+                                key={p.id}
+                                type="button"
+                                role="tab"
+                                aria-selected={isActive}
+                                onClick={() => setActiveStoryId(p.id)}
+                                className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
+                                    isActive
+                                        ? "border-terracotta bg-terracotta text-white"
+                                        : "border-linen bg-parchment text-umber hover:border-terracotta hover:text-ink"
+                                }`}
+                            >
+                                {label}
+                            </button>
+                        );
+                    })}
+                </div>
+                <span className="rounded-full border border-[#DFD3C3] bg-[#FDF9F2] px-2.5 py-0.5 text-[11px] font-bold text-[#9A4A17]">
+                    {allPerspectives.length} Perspectives
+                </span>
+            </div>
+        ) : null;
+
+    const parentTitle = story.summary_json?.title || story.prompt_topic;
+
+    return (
+        <>
+            <VaultStoryCardInner
+                key={activeStory.id}
+                story={activeStory}
+                canDelete={canDelete}
+                onCallLogged={onCallLogged}
+                perspectiveTabs={perspectiveTabs}
+                onOpenPassTheMic={
+                    canDelete ? () => setIsPassMicOpen(true) : undefined
+                }
+            />
+            {canDelete && (
+                <PassTheMicModal
+                    isOpen={isPassMicOpen}
+                    onClose={() => setIsPassMicOpen(false)}
+                    parentStoryId={story.id}
+                    parentElderName={story.elder_name}
+                    parentTitle={parentTitle}
+                    defaultLanguageCode={story.language_code}
+                    onCreated={onPerspectiveCreated}
+                />
+            )}
+        </>
+    );
+}
+
+function VaultStoryCardInner({
     story,
     canDelete = true,
     onCallLogged,
+    perspectiveTabs,
+    onOpenPassTheMic,
 }: {
     story: VaultStory;
     canDelete?: boolean;
     onCallLogged?: (callLog: CallLogRecord) => void;
+    perspectiveTabs?: React.ReactNode;
+    onOpenPassTheMic?: () => void;
 }) {
     const summary = story.summary_json;
     const originalTitle = summary?.title || story.prompt_topic;
@@ -77,15 +180,23 @@ export default function VaultStoryCard({
             : Array.isArray(summary?.nextCallStarters)
                 ? summary.nextCallStarters
                 : [];
+    const initialArtifact = sanitizeArtifact(summary?.artifact);
+    const preseededEnglishArtifact = sanitizeArtifact(summary?.englishArtifact);
 
     const [originalCallStarters, setOriginalCallStarters] =
         useState<string[]>(initialCallStarters);
+    const [originalArtifact, setOriginalArtifact] =
+        useState<HeirloomArtifact | null>(initialArtifact);
     const [selectedLang, setSelectedLang] = useState<string>(story.language_code);
     const [displayTitle, setDisplayTitle] = useState<string>(originalTitle);
     const [displaySummary, setDisplaySummary] = useState<string>(originalSummary);
     const [displayKeyMoments, setDisplayKeyMoments] = useState<string[]>(originalKeyMoments);
     const [displayCallStarters, setDisplayCallStarters] =
         useState<string[]>(initialCallStarters);
+    const [displayArtifact, setDisplayArtifact] =
+        useState<HeirloomArtifact | null>(initialArtifact);
+    const [isExtractingArtifact, setIsExtractingArtifact] = useState(false);
+    const [artifactNotice, setArtifactNotice] = useState<string | null>(null);
     const [copiedStarterIdx, setCopiedStarterIdx] = useState<number | null>(null);
     const [isGeneratingStarters, setIsGeneratingStarters] = useState(false);
     const [startersError, setStartersError] = useState<string | null>(null);
@@ -141,8 +252,10 @@ export default function VaultStoryCard({
                 summary: string;
                 keyMoments: string[];
                 nextCallStarters: string[];
+                artifact: HeirloomArtifact | null;
                 hasTranslatedMoments: boolean;
                 hasTranslatedStarters: boolean;
+                hasTranslatedArtifact: boolean;
             }
         >([
             [
@@ -152,8 +265,10 @@ export default function VaultStoryCard({
                     summary: originalSummary,
                     keyMoments: originalKeyMoments,
                     nextCallStarters: originalCallStarters,
+                    artifact: originalArtifact,
                     hasTranslatedMoments: true,
                     hasTranslatedStarters: true,
+                    hasTranslatedArtifact: true,
                 },
             ],
             ...(hasDistinctEnglishCache
@@ -165,10 +280,13 @@ export default function VaultStoryCard({
                             summary: summary?.englishSummary || "",
                             keyMoments: originalKeyMoments,
                             nextCallStarters: preseededEnglishStarters,
+                            artifact: preseededEnglishArtifact,
                             hasTranslatedMoments: originalKeyMoments.length === 0,
                             hasTranslatedStarters:
                                 originalCallStarters.length === 0 ||
                                 preseededEnglishStarters.length > 0,
+                            hasTranslatedArtifact:
+                                !originalArtifact || Boolean(preseededEnglishArtifact),
                         },
                     ] as const,
                 ]
@@ -367,6 +485,85 @@ export default function VaultStoryCard({
         }
     }
 
+    async function handleExtractArtifact() {
+        if (isExtractingArtifact) return;
+        setIsExtractingArtifact(true);
+        setArtifactNotice(null);
+        try {
+            const res = await fetch(`/api/stories/${story.slug}/artifact`, {
+                method: "POST",
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                throw new Error(data?.error || "Could not extract heirloom card");
+            }
+
+            const nativeArtifact = sanitizeArtifact(data.artifact);
+            const englishArtifact = sanitizeArtifact(data.englishArtifact);
+
+            if (!nativeArtifact) {
+                setArtifactNotice("No recipe, timeline, or wisdom pattern detected in this story.");
+                return;
+            }
+
+            setOriginalArtifact(nativeArtifact);
+
+            const nativeCache = translationCacheRef.current.get(story.language_code);
+            if (nativeCache) {
+                translationCacheRef.current.set(story.language_code, {
+                    ...nativeCache,
+                    artifact: nativeArtifact,
+                    hasTranslatedArtifact: true,
+                });
+            }
+
+            const enCache = translationCacheRef.current.get("en-IN");
+            if (enCache && englishArtifact) {
+                translationCacheRef.current.set("en-IN", {
+                    ...enCache,
+                    artifact: englishArtifact,
+                    hasTranslatedArtifact: true,
+                });
+            }
+
+            if (selectedLang === story.language_code) {
+                setDisplayArtifact(nativeArtifact);
+            } else if (selectedLang === "en-IN" && englishArtifact) {
+                setDisplayArtifact(englishArtifact);
+            } else {
+                const translateRes = await fetch("/api/translate", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        artifact: nativeArtifact,
+                        sourceLanguageCode: story.language_code,
+                        targetLanguageCode: selectedLang,
+                    }),
+                });
+                const translateData = await translateRes.json();
+                const translated = sanitizeArtifact(translateData?.artifact);
+                if (translateRes.ok && translated) {
+                    setDisplayArtifact(translated);
+                    const curCache = translationCacheRef.current.get(selectedLang);
+                    if (curCache) {
+                        translationCacheRef.current.set(selectedLang, {
+                            ...curCache,
+                            artifact: translated,
+                            hasTranslatedArtifact: true,
+                        });
+                    }
+                } else {
+                    setDisplayArtifact(nativeArtifact);
+                }
+            }
+        } catch (err: any) {
+            console.error("Extract artifact failed:", err);
+            setArtifactNotice(err?.message || "Could not extract heirloom card.");
+        } finally {
+            setIsExtractingArtifact(false);
+        }
+    }
+
     async function handleDelete() {
         if (!confirm(`Delete this memory from ${story.elder_name}?`)) return;
         stopAllAudio();
@@ -399,13 +596,16 @@ export default function VaultStoryCard({
             setDisplaySummary(cached.summary);
             setDisplayKeyMoments(cached.keyMoments);
             setDisplayCallStarters(cached.nextCallStarters);
+            setDisplayArtifact(cached.artifact);
 
             const needsMoments =
                 !cached.hasTranslatedMoments && originalKeyMoments.length > 0;
             const needsStarters =
                 !cached.hasTranslatedStarters && originalCallStarters.length > 0;
+            const needsArtifact =
+                !cached.hasTranslatedArtifact && Boolean(originalArtifact);
 
-            if (!needsMoments && !needsStarters) {
+            if (!needsMoments && !needsStarters && !needsArtifact) {
                 setIsTranslating(false);
                 return;
             }
@@ -417,6 +617,7 @@ export default function VaultStoryCard({
                     body: JSON.stringify({
                         ...(needsMoments ? { keyMoments: originalKeyMoments } : {}),
                         ...(needsStarters ? { nextCallStarters: originalCallStarters } : {}),
+                        ...(needsArtifact ? { artifact: originalArtifact } : {}),
                         sourceLanguageCode: story.language_code,
                         targetLanguageCode: targetLang,
                     }),
@@ -434,15 +635,21 @@ export default function VaultStoryCard({
                     needsStarters && Array.isArray(data.nextCallStarters)
                         ? data.nextCallStarters
                         : cached.nextCallStarters;
+                const translatedArtifact = needsArtifact
+                    ? sanitizeArtifact(data.artifact) ?? cached.artifact
+                    : cached.artifact;
                 translationCacheRef.current.set(targetLang, {
                     ...cached,
                     keyMoments: translatedMoments,
                     nextCallStarters: translatedStarters,
+                    artifact: translatedArtifact,
                     hasTranslatedMoments: true,
                     hasTranslatedStarters: true,
+                    hasTranslatedArtifact: true,
                 });
                 setDisplayKeyMoments(translatedMoments);
                 setDisplayCallStarters(translatedStarters);
+                setDisplayArtifact(translatedArtifact);
             } catch (err) {
                 if (requestId !== translationRequestRef.current) return;
                 console.error("Extra details translation failed:", err);
@@ -463,6 +670,7 @@ export default function VaultStoryCard({
                     summary: originalSummary,
                     keyMoments: originalKeyMoments,
                     nextCallStarters: originalCallStarters,
+                    ...(originalArtifact ? { artifact: originalArtifact } : {}),
                     sourceLanguageCode: story.language_code,
                     targetLanguageCode: targetLang,
                 }),
@@ -483,6 +691,9 @@ export default function VaultStoryCard({
             const newCallStarters = Array.isArray(data.nextCallStarters)
                 ? data.nextCallStarters
                 : originalCallStarters;
+            const newArtifact = originalArtifact
+                ? sanitizeArtifact(data.artifact)
+                : null;
 
             if (!newSummary && originalSummary) {
                 throw new Error("Empty translation returned");
@@ -493,13 +704,16 @@ export default function VaultStoryCard({
                 summary: newSummary,
                 keyMoments: newKeyMoments,
                 nextCallStarters: newCallStarters,
+                artifact: newArtifact,
                 hasTranslatedMoments: true,
                 hasTranslatedStarters: true,
+                hasTranslatedArtifact: true,
             });
             setDisplayTitle(newTitle);
             setDisplaySummary(newSummary);
             setDisplayKeyMoments(newKeyMoments);
             setDisplayCallStarters(newCallStarters);
+            setDisplayArtifact(newArtifact);
         } catch (err: any) {
             if (requestId !== translationRequestRef.current) return;
             console.error("Translation failed:", err);
@@ -514,6 +728,7 @@ export default function VaultStoryCard({
             setDisplaySummary(originalSummary);
             setDisplayKeyMoments(originalKeyMoments);
             setDisplayCallStarters(originalCallStarters);
+            setDisplayArtifact(originalArtifact);
         } finally {
             if (requestId === translationRequestRef.current) {
                 setIsTranslating(false);
@@ -600,6 +815,8 @@ export default function VaultStoryCard({
 
     return (
         <article className="card space-y-5 p-5 sm:p-10">
+            {perspectiveTabs}
+
             <header className="space-y-2">
                 <p className="text-xs font-semibold uppercase text-umber">
                     {story.elder_name} · {formattedDate}
@@ -659,6 +876,16 @@ export default function VaultStoryCard({
                     {copiedLink ? "✓ Link Copied" : "Share Memory"}
                 </button>
 
+                {onOpenPassTheMic && (
+                    <button
+                        type="button"
+                        onClick={onOpenPassTheMic}
+                        className="btn btn-secondary border-[#DFD3C3] bg-[#FDF9F2] text-sm text-[#9A4A17] hover:border-[#9A4A17] hover:bg-[#F7EEE1]"
+                    >
+                        Pass the Mic
+                    </button>
+                )}
+
                 {canDelete && (
                     <button
                         type="button"
@@ -699,6 +926,29 @@ export default function VaultStoryCard({
                     </ul>
                 </div>
             )}
+
+            {displayArtifact ? (
+                <HeirloomArtifactCard artifact={displayArtifact} lang={selectedLang} />
+            ) : canDelete ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed border-[#DFD3C3] bg-[#FDF9F2]/70 px-4 py-3">
+                    <div>
+                        <p className="text-xs font-semibold text-umber">
+                            Heirloom Keepsake Card
+                        </p>
+                        {artifactNotice && (
+                            <p className="mt-0.5 text-xs text-umber">{artifactNotice}</p>
+                        )}
+                    </div>
+                    <button
+                        type="button"
+                        onClick={handleExtractArtifact}
+                        disabled={isExtractingArtifact}
+                        className="rounded-full border border-[#DFD3C3] bg-ivory px-3.5 py-1.5 text-xs font-semibold text-ink transition hover:border-[#9A4A17] hover:bg-[#FDF9F2] disabled:cursor-wait disabled:opacity-70"
+                    >
+                        {isExtractingArtifact ? "Extracting..." : "Extract Heirloom Card"}
+                    </button>
+                </div>
+            ) : null}
 
             {displayCallStarters.length > 0 ? (
                 <section className="space-y-3 rounded-2xl border border-terracotta/25 bg-parchment p-4 sm:p-5">

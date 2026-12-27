@@ -57,6 +57,7 @@ export async function POST(req: Request) {
         let senderName = "";
         let promptTopic = "";
         let languageCode = "hi-IN";
+        let parentStoryId = "";
         let icebreakerAudio: File | null = null;
 
         if (contentType.includes("multipart/form-data")) {
@@ -65,6 +66,7 @@ export async function POST(req: Request) {
             senderName = String(formData.get("senderName") || "").trim();
             promptTopic = String(formData.get("promptTopic") || "").trim();
             languageCode = String(formData.get("languageCode") || "hi-IN").trim();
+            parentStoryId = String(formData.get("parentStoryId") || "").trim();
             const file = formData.get("icebreakerAudio");
             if (file instanceof File && file.size > 0) {
                 icebreakerAudio = file;
@@ -75,6 +77,50 @@ export async function POST(req: Request) {
             senderName = String(body.senderName || "").trim();
             promptTopic = String(body.promptTopic || "").trim();
             languageCode = String(body.languageCode || "hi-IN").trim();
+            parentStoryId = String(body.parentStoryId || "").trim();
+        }
+
+        let parentContext:
+            | { elderName: string; title: string; summary: string }
+            | undefined;
+        let resolvedParentId: string | null = null;
+
+        if (parentStoryId) {
+            const { data: parentStory, error: parentErr } = await supabaseAdmin
+                .from("stories")
+                .select("id, user_id, elder_name, prompt_topic, summary_json")
+                .eq("id", parentStoryId)
+                .single();
+
+            if (parentErr || !parentStory) {
+                return NextResponse.json(
+                    { error: "Parent story not found" },
+                    { status: 404 }
+                );
+            }
+
+            if (parentStory.user_id !== user.id) {
+                return NextResponse.json(
+                    { error: "Forbidden" },
+                    { status: 403 }
+                );
+            }
+
+            resolvedParentId = parentStory.id;
+            const parentTitle =
+                parentStory.summary_json?.title || parentStory.prompt_topic;
+            const parentSummary =
+                parentStory.summary_json?.summary || parentStory.prompt_topic;
+
+            parentContext = {
+                elderName: parentStory.elder_name,
+                title: parentTitle,
+                summary: parentSummary,
+            };
+
+            if (!promptTopic) {
+                promptTopic = parentTitle;
+            }
         }
 
         if (!elderName || !promptTopic) {
@@ -94,10 +140,13 @@ export async function POST(req: Request) {
                 promptTopic,
                 languageCode,
                 isOpening: true,
+                parentContext,
                 history: [
                     {
                         role: "user",
-                        content: "Greet me warmly and ask me the opening question about the topic.",
+                        content: parentContext
+                            ? "Greet me warmly, briefly mention what my family member shared, and ask for my side of the story."
+                            : "Greet me warmly and ask me the opening question about the topic.",
                     },
                 ],
             }),
@@ -113,6 +162,7 @@ export async function POST(req: Request) {
                 icebreaker_audio_url: icebreakerAudioUrl,
                 prompt_topic: promptTopic,
                 language_code: languageCode,
+                ...(resolvedParentId ? { parent_story_id: resolvedParentId } : {}),
             })
             .select()
             .single();

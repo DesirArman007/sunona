@@ -66,12 +66,33 @@ function formatTurnError(rawMessage?: string): string {
 
 type SessionState = "idle" | "recording" | "processing" | "speaking";
 
+type ParentStoryContext = {
+    elderName: string;
+    title: string;
+};
+
+const RELATION_DISPLAY_MAP: Record<string, string> = {
+    brother: "Bhaiya",
+    sister: "Didi",
+    mom: "Mummy",
+    mother: "Mummy",
+    dad: "Papa",
+    father: "Papa",
+};
+
+function getDisplayName(rawName: string): string {
+    const trimmed = rawName.trim();
+    return RELATION_DISPLAY_MAP[trimmed.toLowerCase()] ?? trimmed;
+}
+
 export default function ElderVoiceSession({
     story,
     initialTurns,
+    parentStory,
 }: {
     story: Story;
     initialTurns: Turn[];
+    parentStory?: ParentStoryContext | null;
 }) {
     const [turns, setTurns] = useState<Turn[]>(initialTurns);
     const [state, setState] = useState<SessionState>("idle");
@@ -437,6 +458,16 @@ export default function ElderVoiceSession({
                 )}
 
                 <section className="mt-4 flex flex-col items-center gap-3">
+                    {parentStory && (
+                        <div className="mb-1 w-full rounded-2xl border border-[#DFD3C3] bg-[#FDF9F2] px-4 py-2.5 text-center">
+                            <p className="text-xs font-semibold text-[#9A4A17]">
+                                Adding your side to {getDisplayName(parentStory.elderName)}&apos;s story
+                            </p>
+                            <p className="mt-0.5 truncate font-serif text-sm text-umber">
+                                {parentStory.title}
+                            </p>
+                        </div>
+                    )}
                     <LiveWaveform stream={activeStream} isRecording={state === "recording"} />
                     <button
                         type="button"

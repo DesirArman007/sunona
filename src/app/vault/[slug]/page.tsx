@@ -27,6 +27,13 @@ export default async function SingleStoryPage({
         notFound();
     }
 
+    const { data: childStories } = await supabaseAdmin
+        .from("stories")
+        .select("*, story_turns(id, role, content, turn_index, audio_url)")
+        .eq("parent_story_id", story.id)
+        .eq("status", "completed")
+        .order("created_at", { ascending: true });
+
     const canDelete = Boolean(
         authData.user && story.user_id && authData.user.id === story.user_id
     );
@@ -48,7 +55,11 @@ export default async function SingleStoryPage({
             </nav>
 
             <div className="mx-auto max-w-3xl pt-8">
-                <VaultStoryCard story={story} canDelete={canDelete} />
+                <VaultStoryCard
+                    story={story}
+                    perspectives={childStories ?? []}
+                    canDelete={canDelete}
+                />
             </div>
         </main>
     );

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { translateWithMayura } from "@/lib/sarvam";
+import { translateArtifact, translateWithMayura } from "@/lib/sarvam";
+import { sanitizeArtifact } from "@/lib/artifact";
 
 export async function POST(req: Request) {
     try {
@@ -10,6 +11,7 @@ export async function POST(req: Request) {
             summary,
             keyMoments,
             nextCallStarters,
+            artifact,
             sourceLanguageCode,
             targetLanguageCode,
         } = body ?? {};
@@ -21,18 +23,22 @@ export async function POST(req: Request) {
             );
         }
 
+        const sanitizedArtifact = sanitizeArtifact(artifact);
+
         // Structured story translation payload
         if (
             title !== undefined ||
             summary !== undefined ||
             Array.isArray(keyMoments) ||
-            Array.isArray(nextCallStarters)
+            Array.isArray(nextCallStarters) ||
+            sanitizedArtifact !== null
         ) {
             const hasContent =
                 (typeof title === "string" && title.trim().length > 0) ||
                 (typeof summary === "string" && summary.trim().length > 0) ||
                 (Array.isArray(keyMoments) && keyMoments.length > 0) ||
-                (Array.isArray(nextCallStarters) && nextCallStarters.length > 0);
+                (Array.isArray(nextCallStarters) && nextCallStarters.length > 0) ||
+                sanitizedArtifact !== null;
 
             if (!hasContent) {
                 return NextResponse.json(
@@ -46,6 +52,7 @@ export async function POST(req: Request) {
                 translatedSummary,
                 translatedKeyMoments,
                 translatedCallStarters,
+                translatedArtifact,
             ] = await Promise.all([
                 typeof title === "string" && title.trim()
                     ? translateWithMayura(title, sourceLanguageCode, targetLanguageCode)
@@ -79,6 +86,13 @@ export async function POST(req: Request) {
                           )
                       )
                     : Promise.resolve([]),
+                sanitizedArtifact
+                    ? translateArtifact(
+                          sanitizedArtifact,
+                          sourceLanguageCode,
+                          targetLanguageCode
+                      )
+                    : Promise.resolve(null),
             ]);
 
             return NextResponse.json({
@@ -86,6 +100,7 @@ export async function POST(req: Request) {
                 summary: translatedSummary,
                 keyMoments: translatedKeyMoments.filter(Boolean),
                 nextCallStarters: translatedCallStarters.filter(Boolean),
+                artifact: translatedArtifact,
             });
         }
 

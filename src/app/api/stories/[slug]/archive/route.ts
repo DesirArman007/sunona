@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
-import { summarizeStory, translateWithMayura } from "@/lib/sarvam";
+import { summarizeStory, translateArtifact, translateWithMayura } from "@/lib/sarvam";
 
 export async function POST(
     _req: Request,
@@ -40,8 +40,13 @@ export async function POST(
             turns,
         });
 
-        // 2. Translate title, summary, and next call starters into English in parallel with Mayura
-        const [englishTitle, englishSummary, englishNextCallStarters] = await Promise.all([
+        // 2. Translate title, summary, next call starters & artifact into English in parallel with Mayura
+        const [
+            englishTitle,
+            englishSummary,
+            englishNextCallStarters,
+            englishArtifact,
+        ] = await Promise.all([
             translateWithMayura(nativeCard.title, story.language_code, "en-IN"),
             translateWithMayura(nativeCard.summary, story.language_code, "en-IN"),
             Promise.all(
@@ -49,6 +54,9 @@ export async function POST(
                     translateWithMayura(starter, story.language_code, "en-IN")
                 )
             ),
+            nativeCard.artifact
+                ? translateArtifact(nativeCard.artifact, story.language_code, "en-IN")
+                : Promise.resolve(null),
         ]);
 
         const summaryJson = {
@@ -56,6 +64,7 @@ export async function POST(
             englishTitle,
             englishSummary,
             englishNextCallStarters,
+            englishArtifact,
         };
 
         // 3. Save to Supabase and mark story as completed

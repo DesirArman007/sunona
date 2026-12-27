@@ -5,6 +5,7 @@ import Link from "next/link";
 import VaultStoryCard from "@/components/VaultStoryCard";
 import PendingStoryRow from "@/components/PendingStoryRow";
 import type { CallLogRecord } from "@/components/CallCompanionModal";
+import type { HeirloomArtifact } from "@/lib/artifact";
 
 type SummaryJson = {
     title: string;
@@ -14,6 +15,8 @@ type SummaryJson = {
     englishSummary?: string;
     nextCallStarters?: string[];
     englishNextCallStarters?: string[];
+    artifact?: HeirloomArtifact | null;
+    englishArtifact?: HeirloomArtifact | null;
     followUpQuestion?: string;
     followUpPrompt?: string;
 };
@@ -38,6 +41,7 @@ export type VaultStoryRecord = {
     created_at: string;
     summary_json: SummaryJson | null;
     next_call_starters?: string[] | null;
+    parent_story_id?: string | null;
     story_turns?: StoryTurn[];
 };
 
@@ -112,17 +116,23 @@ type MemberStats = {
 };
 
 export default function FamilyVaultContent({
-    stories,
+    stories: initialStories,
     initialCallLogs = [],
 }: {
     stories: VaultStoryRecord[];
     initialCallLogs?: CallLogRecord[];
 }) {
+    const [stories, setStories] = useState<VaultStoryRecord[]>(initialStories);
     const [selectedMemberKey, setSelectedMemberKey] = useState<string>("all");
     const [callLogs, setCallLogs] = useState<CallLogRecord[]>(initialCallLogs);
 
     function handleCallLogged(newLog: CallLogRecord) {
         setCallLogs((prev) => [newLog, ...prev]);
+    }
+
+    function handlePerspectiveCreated(newStory: any) {
+        if (!newStory?.id) return;
+        setStories((prev) => [newStory as VaultStoryRecord, ...prev]);
     }
 
     const { members, storiesThisWeek } = useMemo(() => {
@@ -194,6 +204,20 @@ export default function FamilyVaultContent({
         return { members: sortedMembers, storiesThisWeek: weekCount };
     }, [stories, callLogs]);
 
+    const completedChildrenByParent = useMemo(() => {
+        const grouped = new Map<string, VaultStoryRecord[]>();
+        for (const s of stories) {
+            if (s.parent_story_id && s.status === "completed") {
+                const list = grouped.get(s.parent_story_id) ?? [];
+                list.push(s);
+                grouped.set(s.parent_story_id, list);
+            }
+        }
+        return grouped;
+    }, [stories]);
+
+    const storyIdSet = useMemo(() => new Set(stories.map((s) => s.id)), [stories]);
+
     const filteredStories = useMemo(() => {
         if (selectedMemberKey === "all") return stories;
         return stories.filter(
@@ -201,9 +225,17 @@ export default function FamilyVaultContent({
         );
     }, [stories, selectedMemberKey]);
 
-    const completedStories = filteredStories.filter(
-        (s) => s.status === "completed"
-    );
+    // Group completed child stories under their parent card instead of rendering as top-level cards
+    const completedStories = useMemo(() => {
+        return filteredStories.filter((s) => {
+            if (s.status !== "completed") return false;
+            if (selectedMemberKey === "all" && s.parent_story_id && storyIdSet.has(s.parent_story_id)) {
+                return false;
+            }
+            return true;
+        });
+    }, [filteredStories, selectedMemberKey, storyIdSet]);
+
     const pendingStories = filteredStories.filter(
         (s) => s.status !== "completed"
     );
@@ -370,8 +402,14 @@ export default function FamilyVaultContent({
                             <VaultStoryCard
                                 key={story.id}
                                 story={story}
+                                perspectives={
+                                    story.parent_story_id
+                                        ? []
+                                        : completedChildrenByParent.get(story.id) ?? []
+                                }
                                 canDelete={true}
                                 onCallLogged={handleCallLogged}
+                                onPerspectiveCreated={handlePerspectiveCreated}
                             />
                         ))}
                     </div>
