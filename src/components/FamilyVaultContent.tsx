@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import VaultStoryCard from "@/components/VaultStoryCard";
 import PendingStoryRow from "@/components/PendingStoryRow";
+import type { CallLogRecord } from "@/components/CallCompanionModal";
 
 type SummaryJson = {
     title: string;
@@ -86,21 +87,43 @@ function formatRelativeTime(isoDate: string): string {
     return diffYears <= 1 ? "Last year" : `${diffYears} years ago`;
 }
 
+function formatCalledBadge(isoDate: string): string {
+    const now = Date.now();
+    const then = new Date(isoDate).getTime();
+    const diffMs = Math.max(0, now - then);
+    const diffMinutes = Math.floor(diffMs / (1000 * 60));
+
+    if (diffMinutes < 1) return "Called just now";
+    if (diffMinutes < 60) return `Last called ${diffMinutes}m ago`;
+    const diffHours = Math.floor(diffMinutes / 60);
+    if (diffHours < 24) return "Called today";
+    return `Last called ${formatRelativeTime(isoDate).toLowerCase()}`;
+}
+
 type MemberStats = {
     key: string;
     displayName: string;
     completedCount: number;
     pendingCount: number;
     totalCount: number;
+    latestStoryAt: string;
+    latestCallAt: string | null;
     lastHeardAt: string;
 };
 
 export default function FamilyVaultContent({
     stories,
+    initialCallLogs = [],
 }: {
     stories: VaultStoryRecord[];
+    initialCallLogs?: CallLogRecord[];
 }) {
     const [selectedMemberKey, setSelectedMemberKey] = useState<string>("all");
+    const [callLogs, setCallLogs] = useState<CallLogRecord[]>(initialCallLogs);
+
+    function handleCallLogged(newLog: CallLogRecord) {
+        setCallLogs((prev) => [newLog, ...prev]);
+    }
 
     const { members, storiesThisWeek } = useMemo(() => {
         const map = new Map<string, MemberStats>();
@@ -124,6 +147,8 @@ export default function FamilyVaultContent({
                     completedCount: isCompleted ? 1 : 0,
                     pendingCount: isCompleted ? 0 : 1,
                     totalCount: 1,
+                    latestStoryAt: story.created_at,
+                    latestCallAt: null,
                     lastHeardAt: story.created_at,
                 });
             } else {
@@ -133,12 +158,30 @@ export default function FamilyVaultContent({
                 } else {
                     existing.pendingCount += 1;
                 }
-                if (
-                    new Date(story.created_at).getTime() >
-                    new Date(existing.lastHeardAt).getTime()
-                ) {
+                if (createdMs > new Date(existing.latestStoryAt).getTime()) {
+                    existing.latestStoryAt = story.created_at;
+                }
+                if (createdMs > new Date(existing.lastHeardAt).getTime()) {
                     existing.lastHeardAt = story.created_at;
                 }
+            }
+        }
+
+        // Fold logged calls into each family member's Last heard timestamp
+        for (const log of callLogs) {
+            const { key } = normalizeMember(log.family_member_name);
+            const member = map.get(key);
+            if (!member) continue;
+
+            const calledMs = new Date(log.called_at).getTime();
+            if (
+                !member.latestCallAt ||
+                calledMs > new Date(member.latestCallAt).getTime()
+            ) {
+                member.latestCallAt = log.called_at;
+            }
+            if (calledMs > new Date(member.lastHeardAt).getTime()) {
+                member.lastHeardAt = log.called_at;
             }
         }
 
@@ -149,7 +192,7 @@ export default function FamilyVaultContent({
         );
 
         return { members: sortedMembers, storiesThisWeek: weekCount };
-    }, [stories]);
+    }, [stories, callLogs]);
 
     const filteredStories = useMemo(() => {
         if (selectedMemberKey === "all") return stories;
@@ -173,7 +216,7 @@ export default function FamilyVaultContent({
                 <section className="space-y-4">
                     {/* Quick Family Circle summary bar */}
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-linen bg-ivory px-4 py-3 text-sm">
-                        <div className="flex items-center gap-2 font-medium text-ink">
+                        <div className="flex flex-wrap items-center gap-2 font-medium text-ink">
                             <span className="font-serif text-base font-semibold">Family Circle</span>
                             <span className="text-umber">·</span>
                             <span className="text-umber">
@@ -181,10 +224,18 @@ export default function FamilyVaultContent({
                                 {members.length === 1 ? "family member" : "family members"} connected
                             </span>
                         </div>
-                        <span className="rounded-full bg-parchment px-3 py-1 text-xs font-semibold text-umber">
-                            {storiesThisWeek}{" "}
-                            {storiesThisWeek === 1 ? "story" : "stories"} this week
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                            {callLogs.length > 0 && (
+                                <span className="rounded-full border border-emerald-700/25 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
+                                    {callLogs.length}{" "}
+                                    {callLogs.length === 1 ? "call" : "calls"} logged
+                                </span>
+                            )}
+                            <span className="rounded-full bg-parchment px-3 py-1 text-xs font-semibold text-umber">
+                                {storiesThisWeek}{" "}
+                                {storiesThisWeek === 1 ? "story" : "stories"} this week
+                            </span>
+                        </div>
                     </div>
 
                     {/* Horizontal row of Family Member filter pills/cards */}
@@ -217,6 +268,11 @@ export default function FamilyVaultContent({
 
                         {members.map((member) => {
                             const isActive = selectedMemberKey === member.key;
+                            const calledMoreRecently =
+                                Boolean(member.latestCallAt) &&
+                                new Date(member.latestCallAt!).getTime() >
+                                    new Date(member.latestStoryAt).getTime();
+
                             return (
                                 <div
                                     key={member.key}
@@ -230,7 +286,7 @@ export default function FamilyVaultContent({
                                             setSelectedMemberKey(member.key);
                                         }
                                     }}
-                                    className={`flex min-w-[165px] shrink-0 cursor-pointer flex-col justify-between rounded-2xl border px-4 py-3 text-left transition-colors ${
+                                    className={`flex min-w-[180px] shrink-0 cursor-pointer flex-col justify-between rounded-2xl border px-4 py-3 text-left transition-colors ${
                                         isActive
                                             ? "border-terracotta bg-terracotta/10 ring-1 ring-terracotta"
                                             : "border-linen bg-ivory hover:border-terracotta"
@@ -245,9 +301,15 @@ export default function FamilyVaultContent({
                                         </span>
                                     </div>
                                     <div className="mt-2 flex items-center justify-between gap-3">
-                                        <span className="text-[11px] text-umber">
-                                            Last heard: {formatRelativeTime(member.lastHeardAt)}
-                                        </span>
+                                        {calledMoreRecently && member.latestCallAt ? (
+                                            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                                                {formatCalledBadge(member.latestCallAt)}
+                                            </span>
+                                        ) : (
+                                            <span className="text-[11px] text-umber">
+                                                Last heard: {formatRelativeTime(member.lastHeardAt)}
+                                            </span>
+                                        )}
                                         <Link
                                             href={`/?name=${encodeURIComponent(member.displayName)}`}
                                             onClick={(e) => e.stopPropagation()}
@@ -305,7 +367,12 @@ export default function FamilyVaultContent({
                 ) : (
                     <div className="space-y-8">
                         {completedStories.map((story) => (
-                            <VaultStoryCard key={story.id} story={story} canDelete={true} />
+                            <VaultStoryCard
+                                key={story.id}
+                                story={story}
+                                canDelete={true}
+                                onCallLogged={handleCallLogged}
+                            />
                         ))}
                     </div>
                 )}

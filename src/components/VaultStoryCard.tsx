@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import { buildFollowUpWhatsAppUrl, buildStarterWhatsAppUrl } from "@/lib/whatsapp";
 import { downloadMemoryPostcard } from "@/lib/generatePostcard";
 import { downloadCallInviteIcs } from "@/lib/generateCalendarInvite";
+import CallCompanionModal, {
+    type CallLogRecord,
+} from "@/components/CallCompanionModal";
 
 type SummaryJson = {
     title: string;
@@ -58,9 +61,11 @@ const LANGUAGES = [
 export default function VaultStoryCard({
     story,
     canDelete = true,
+    onCallLogged,
 }: {
     story: VaultStory;
     canDelete?: boolean;
+    onCallLogged?: (callLog: CallLogRecord) => void;
 }) {
     const summary = story.summary_json;
     const originalTitle = summary?.title || story.prompt_topic;
@@ -84,6 +89,7 @@ export default function VaultStoryCard({
     const [copiedStarterIdx, setCopiedStarterIdx] = useState<number | null>(null);
     const [isGeneratingStarters, setIsGeneratingStarters] = useState(false);
     const [startersError, setStartersError] = useState<string | null>(null);
+    const [isCallCompanionOpen, setIsCallCompanionOpen] = useState(false);
     const [isTranslating, setIsTranslating] = useState(false);
     const [translationError, setTranslationError] = useState<string | null>(null);
     const [audioError, setAudioError] = useState<string | null>(null);
@@ -796,16 +802,36 @@ export default function VaultStoryCard({
                         Schedule Call
                     </button>
 
-                    <a
-                        href={followUpUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-full bg-emerald-700 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-800"
+                    <button
+                        type="button"
+                        onClick={() => setIsCallCompanionOpen(true)}
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-emerald-700 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-800"
                     >
-                        Call / Follow up with {story.elder_name} →
-                    </a>
+                        Call Companion →
+                    </button>
                 </div>
             </div>
+
+            <CallCompanionModal
+                isOpen={isCallCompanionOpen}
+                onClose={() => setIsCallCompanionOpen(false)}
+                storyId={story.id}
+                elderName={story.elder_name}
+                displayName={
+                    story.elder_name.trim().toLowerCase() === "brother"
+                        ? "Bhaiya"
+                        : story.elder_name.trim().toLowerCase() === "sister"
+                            ? "Didi"
+                            : story.elder_name
+                }
+                title={displayTitle || story.prompt_topic}
+                summary={displaySummary || originalSummary}
+                lang={selectedLang}
+                starters={displayCallStarters}
+                whatsAppUrl={followUpUrl}
+                canLogCall={canDelete}
+                onCallLogged={onCallLogged}
+            />
 
             {showTranscript && sortedTurns.length > 0 && (
                 <div className="space-y-3 rounded-2xl border border-linen bg-parchment p-4">

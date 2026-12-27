@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { createClient } from "@/lib/supabase/server";
 import AuthButton from "@/components/AuthButton";
 import FamilyVaultContent from "@/components/FamilyVaultContent";
+import type { CallLogRecord } from "@/components/CallCompanionModal";
 
 export const dynamic = "force-dynamic";
 
@@ -38,11 +39,26 @@ export default async function FamilyVaultPage() {
         );
     }
 
-    const { data: stories } = await supabaseAdmin
-        .from("stories")
-        .select("*, story_turns(id, role, content, turn_index, audio_url)")
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: false });
+    const [{ data: stories }, callLogsResult] = await Promise.all([
+        supabaseAdmin
+            .from("stories")
+            .select("*, story_turns(id, role, content, turn_index, audio_url)")
+            .eq("user_id", user.id)
+            .order("created_at", { ascending: false }),
+        supabaseAdmin
+            .from("call_logs")
+            .select("id, story_id, family_member_name, notes, called_at")
+            .eq("user_id", user.id)
+            .order("called_at", { ascending: false }),
+    ]);
+
+    if (callLogsResult.error) {
+        console.warn("Could not load call_logs:", callLogsResult.error.message);
+    }
+
+    const initialCallLogs: CallLogRecord[] = callLogsResult.error
+        ? []
+        : (callLogsResult.data ?? []);
 
     return (
         <main className="min-h-screen px-4 pb-16 sm:px-6">
@@ -62,7 +78,10 @@ export default async function FamilyVaultPage() {
                     </div>
                 </header>
 
-                <FamilyVaultContent stories={stories ?? []} />
+                <FamilyVaultContent
+                    stories={stories ?? []}
+                    initialCallLogs={initialCallLogs}
+                />
             </div>
         </main>
     );
